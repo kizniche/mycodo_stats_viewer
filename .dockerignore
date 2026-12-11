@@ -1,0 +1,9 @@
+.git
+.env
+backups/
+config/
+data/
+scripts/
+screenshot.png
+__pycache__/
+*.pyc
