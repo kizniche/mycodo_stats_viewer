@@ -2,47 +2,59 @@
 import argparse
 import calendar
 import copy
-import grp
-import io
+import json
 import logging
 import os
-import pwd
-import shutil
-import socket
-import subprocess
-import threading
+import re
 import time
 import timeit
-import zipfile
 from collections import OrderedDict
 from datetime import datetime
 
 import natsort
 from flask import Flask
+from flask import abort
 from flask import render_template
 from flask import request
-from flask import send_file
-from flask_influxdb import InfluxDB
-from influxdb import InfluxDBClient
 
+import influx
 from config import COLUMNS
 from config import PI_VERSIONS
 from config import STATS
-from config import VERSION
 from config import countries
-from secret_variables import INFLUXDB_DATABASE
-from secret_variables import OWN_IDS
 
 tmpl_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)))
 
 app = Flask(__name__, template_folder=tmpl_dir)
-influx_db = InfluxDB(app)
 
 gunicorn_logger = logging.getLogger('gunicorn.error')
 app.logger.handlers = gunicorn_logger.handlers
 app.logger.setLevel(gunicorn_logger.level)
 
-app.config['INFLUXDB_DATABASE'] = INFLUXDB_DATABASE
+# Names for your own installs, shown instead of their anonymous IDs.
+# A JSON object of {"anonymous_id": "name"}, kept out of the repository.
+OWN_IDS_FILE = os.environ.get('OWN_IDS_FILE', '/config/own_ids.json')
+
+# The timeframes (days) and sort columns the main page offers
+TIMEFRAMES = ('3', '10', '30', '182', '365', '730', '99999')
+SORT_TYPES = tuple(column[1] for column in COLUMNS)
+
+# Anonymous IDs are letters and digits; allow - and _ for older formats
+ID_PATTERN = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
+
+
+def load_own_ids():
+    try:
+        with open(OWN_IDS_FILE) as own_ids_file:
+            return json.load(own_ids_file)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        app.logger.exception(f"Could not read {OWN_IDS_FILE}")
+        return {}
+
+
+OWN_IDS = load_own_ids()
 
 
 @app.route('/', methods=('GET', 'POST'))
@@ -51,8 +63,10 @@ def default_page():
     timeframe = '3'
     sort_type = 'Mycodo_revision'
     if request.method == 'POST':
-        sort_type = request.form['sorttype']
-        timeframe = request.form['timeframe']
+        if request.form.get('sorttype') in SORT_TYPES:
+            sort_type = request.form['sorttype']
+        if request.form.get('timeframe') in TIMEFRAMES:
+            timeframe = request.form['timeframe']
 
     app.logger.debug(f"0: {timeit.default_timer() - timer} sec")
 
@@ -105,7 +119,7 @@ def default_page():
                 for stat, stat_type, _ in STATS:
                     get_value(series, stat, stat_type)
 
-        if parsed_data[each_id]['RPi_revision'] in PI_VERSIONS:
+        if parsed_data[each_id].get('RPi_revision') in PI_VERSIONS:
             parsed_data[each_id]['RPi_revision'] = PI_VERSIONS[parsed_data[each_id]['RPi_revision']]
 
         if 'alembic_version' in parsed_data[each_id]:
@@ -161,6 +175,9 @@ def default_page():
 
 @app.route('/id/<stat_id>', methods=('GET', 'POST'))
 def id_stats(stat_id):
+    if not ID_PATTERN.match(stat_id):
+        abort(404)
+
     timer = timeit.default_timer()
     stats_data_id = get_stats_data_id(stat_id)
     parsed_data = {}
@@ -221,205 +238,6 @@ def id_stats(stat_id):
                            stats=STATS)
 
 
-@app.route('/export', methods=('GET', 'POST'))
-def export():
-    influx_backup_dir = '/tmp/influx_backup'
-
-    # Delete (if it exists) and create influxdb directory to make sure it's empty
-    if os.path.isdir(influx_backup_dir):
-        shutil.rmtree(influx_backup_dir)
-    assure_path_exists(influx_backup_dir)
-
-    cmd = f"/usr/bin/influxd backup -database {INFLUXDB_DATABASE} -portable {influx_backup_dir}"
-    _, _, status = cmd_output(cmd)
-
-    influxd_version_out, _, _ = cmd_output('/usr/bin/influxd version')
-    if influxd_version_out:
-        influxd_version = influxd_version_out.decode('utf-8').split(' ')[1]
-    else:
-        influxd_version = None
-        app.logger.error("Could not determine Influxdb version")
-
-    if not status and influxd_version:
-        # Zip all files in the influx_backup directory
-        data = io.BytesIO()
-        with zipfile.ZipFile(data, mode='w') as z:
-            for _, _, files in os.walk(influx_backup_dir):
-                for filename in files:
-                    z.write(os.path.join(influx_backup_dir, filename), filename)
-        data.seek(0)
-
-        # Delete influxdb directory if it exists
-        if os.path.isdir(influx_backup_dir):
-            shutil.rmtree(influx_backup_dir)
-
-        # Send zip file to user
-        fn = f"Mycodo_Stats_{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}_Ver_{VERSION}_Influxdb_{influxd_version}_{socket.gethostname().replace(' ', '')}.zip"
-        return send_file(
-            data,
-            mimetype='application/zip',
-            as_attachment=True,
-            attachment_filename=fn
-        )
-
-
-@app.route('/import', methods=('GET', 'POST'))
-def page_import():
-    status = []
-
-    if request.method == 'POST':
-        if 'file' not in request.files:
-            status.append('No file part')
-        elif request.files['file'] == '':
-            status.append('No selected file')
-        else:
-            restore_influxdb = import_influxdb(request)
-            if restore_influxdb == 'success':
-                status.append(
-                    'The influxdb database import has been initialized. '
-                    'This process may take an extended time to complete '
-                    'if there is a lot of data. Please allow ample time '
-                    'for it to complete.')
-            else:
-                status.append(
-                    'Errors occurred during the influxdb database import.')
-
-    return render_template('import.html',
-                           status=status)
-
-
-def thread_import_influxdb(tmp_folder):
-    mycodo_db = 'mycodo_stats'
-    mycodo_db_backup = 'mycodo_stats_db_bak'
-    client = InfluxDBClient(
-        'localhost',
-        '8086',
-        'root',
-        'root',
-        mycodo_db_backup)
-
-    # Delete any backup database that may exist (can't copy over a current db)
-    try:
-        client.drop_database(mycodo_db_backup)
-    except Exception as msg:
-        app.logger.error(f"Error while deleting db prior to restore: {msg}")
-
-    # Restore the backup to new database mycodo_db_bak
-    try:
-        app.logger.info("Creating tmp db with restore data")
-        command = f"influxd restore -portable -db {mycodo_db} -newdb {mycodo_db_backup} {tmp_folder}"
-        app.logger.info(f"executing '{command}'")
-        cmd = subprocess.Popen(
-            command,
-            stdout=subprocess.PIPE,
-            shell=True)
-        cmd_out, cmd_err = cmd.communicate()
-        cmd_status = cmd.wait()
-        app.logger.info(f"command output: {cmd_out.decode('utf-8')}\nErrors: {cmd_err}\nStatus: {cmd_status}")
-    except Exception as msg:
-        app.logger.info(f"Error during restore of data to backup db: {msg}")
-
-    # Copy all measurements from backup to current database
-    try:
-        app.logger.info("Beginning restore of data from tmp db to main db. This could take a while...")
-        query_str = f"SELECT * INTO {mycodo_db}..:MEASUREMENT FROM /.*/ GROUP BY *"
-        client.query(query_str)
-        app.logger.info("Restore of data from tmp db complete.")
-    except Exception as msg:
-        app.logger.info(f"Error during copy of measurements from backup db to production db: {msg}")
-
-    # Delete backup database
-    try:
-        app.logger.info("Deleting tmp db")
-        client.drop_database(mycodo_db_backup)
-    except Exception as msg:
-        app.logger.info(f"Error while deleting db after restore: {msg}")
-
-    # Delete tmp directory if it exists
-    try:
-        app.logger.info("Deleting influxdb restore tmp directory...")
-        shutil.rmtree(tmp_folder)
-    except Exception as msg:
-        app.logger.info(f"Error while deleting tmp file directory: {msg}")
-
-
-def import_influxdb(form_request):
-    """
-    Receive a zip file containing influx metastore and database that was
-    exported with export_influxdb(), then import the metastore and database
-    in InfluxDB.
-    """
-    error = []
-
-    try:
-        tmp_folder = os.path.join('/tmp', 'mycodo_influx_tmp')
-        full_path = None
-
-        # Save file to upload directory
-        filename = form_request.files['file'].filename
-        full_path = os.path.join(tmp_folder, filename)
-        assure_path_exists(tmp_folder)
-        form_request.files['file'].save(os.path.join(tmp_folder, filename))
-
-        # Check if contents of zip file are correct
-        try:
-            file_list = zipfile.ZipFile(full_path, 'r').namelist()
-            if not any(".meta" in s for s in file_list):
-                error.append("No '.meta' file found in archive")
-            elif not any(".manifest" in s for s in file_list):
-                error.append("No '.manifest' file found in archive")
-        except Exception as err:
-            error.append(f"Exception while opening zip file: {err}")
-
-        if not error:
-            # Unzip file
-            try:
-                zip_ref = zipfile.ZipFile(full_path, 'r')
-                zip_ref.extractall(tmp_folder)
-                zip_ref.close()
-            except Exception as err:
-                error.append(f"Exception while extracting zip file: {err}")
-
-        if not error:
-            try:
-                import_settings_db = threading.Thread(
-                    target=thread_import_influxdb,
-                    args=(tmp_folder,))
-                import_settings_db.start()
-                return "success"
-            except Exception as err:
-                error.append(f"Exception while importing database: {err}")
-
-    except Exception as err:
-        error.append(f"Exception: {err}")
-
-    if error:
-        app.logger.error(error)
-
-
-def cmd_output(command):
-    cmd = subprocess.Popen(command, stdout=subprocess.PIPE, shell=True)
-    cmd_out, cmd_err = cmd.communicate()
-    cmd_status = cmd.wait()
-    return cmd_out, cmd_err, cmd_status
-
-
-def set_user_grp(filepath, user, group):
-    """ Set the UID and GUID of a file """
-    uid = pwd.getpwnam(user).pw_uid
-    gid = grp.getgrnam(group).gr_gid
-    os.chown(filepath, uid, gid)
-
-
-def assure_path_exists(path):
-    """ Create path if it doesn't exist """
-    if not os.path.exists(path):
-        os.makedirs(path)
-        os.chmod(path, 0o774)
-        set_user_grp(path, 'pi', 'pi')
-    return path
-
-
 def format_datetime(value):
     utc_dt = datetime.strptime(value.split(".")[0], '%Y-%m-%dT%H:%M:%S')
     utc_timestamp = calendar.timegm(utc_dt.timetuple())
@@ -430,14 +248,13 @@ app.jinja_env.filters['datetime'] = format_datetime
 
 def past_stats_data_count():
     """Return data from past_seconds until present from influxdb"""
-    dbcon = influx_db.connection
     try:
         query_str = """SELECT DISTINCT("anonymous_id")
                        FROM (SELECT value, "anonymous_id" FROM num_relays)
                        GROUP BY time(7d)
                     """
 
-        raw_data = dbcon.query(query_str).raw
+        raw_data = influx.query(query_str)
 
         dict_day_number_users = {}
         for each_set in raw_data['series'][0]['values']:
@@ -447,33 +264,30 @@ def past_stats_data_count():
 
         return dict_day_number_users
 
-    except Exception as e:
+    except Exception:
+        app.logger.exception("past_stats_data_count()")
         return None
 
 
 def get_stats_data_id(stat_id):
-    """Return all statistics data for an id"""
-    dbcon = influx_db.connection
-    raw_data = dbcon.query("""SELECT value
-                              FROM /.*/
-                              WHERE anonymous_id = '{}'
-                              GROUP BY *
-                              ORDER BY time DESC
-                           """.format(stat_id)).raw
-    return raw_data
+    """Return all statistics data for an id (checked against ID_PATTERN by the caller)"""
+    return influx.query("""SELECT value
+                           FROM /.*/
+                           WHERE anonymous_id = '{}'
+                           GROUP BY *
+                           ORDER BY time DESC
+                        """.format(stat_id))
 
 
 def get_stats_data(time_days):
-    """Return all statistics data for the past time_days days"""
-    dbcon = influx_db.connection
-    raw_data = dbcon.query("""SELECT last(value)
-                              FROM /.*/
-                              WHERE time > now() - {time}d
-                              GROUP BY *
-                              ORDER BY time DESC
-                              LIMIT 1
-                           """.format(time=time_days)).raw
-    return raw_data
+    """Return all statistics data for the past time_days days (one of TIMEFRAMES)"""
+    return influx.query("""SELECT last(value)
+                           FROM /.*/
+                           WHERE time > now() - {time}d
+                           GROUP BY *
+                           ORDER BY time DESC
+                           LIMIT 1
+                        """.format(time=int(time_days)))
 
 
 def get_ids(data, measurement, time_days):
@@ -505,9 +319,6 @@ def get_ids(data, measurement, time_days):
         s = [(k, dict_ids[k]) for k in sorted(dict_ids, key=dict_ids.get, reverse=False)]
         for key, value in s:
             sorted_dict_ids[key] = value
-
-    # for key, value in sorted(dict_ids.iteritems(), key=lambda (k, v): (v, k)):
-    #     sorted_dict_ids[key] = value
 
     # Reverse sorting (highest to lowest values)
     resorted_dict_ids = OrderedDict(reversed(list(sorted_dict_ids.items())))

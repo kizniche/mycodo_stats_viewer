@@ -1,4 +1,7 @@
-secret_variables.py
+# Local settings and data (Docker setup)
+.env
+backups/
+config/own_ids.json
 
 ### C template
 # Object files

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 from collections import OrderedDict
 
-VERSION = "1.2.0"
+VERSION = "2.0.0"
 
 STATS = [
     ('uptime', 'float', 'Uptime'),

@@ -1,0 +1,59 @@
+# Mycodo statistics server: the InfluxDB 1.x database Mycodo installs send
+# their anonymous statistics to, and the viewer. Settings come from .env
+# (copy .env.example). See README.md.
+
+name: mycodo-stats
+
+services:
+  influxdb:
+    image: influxdb:1.13.2
+    restart: unless-stopped
+    environment:
+      INFLUXDB_HTTP_AUTH_ENABLED: "true"
+      INFLUXDB_REPORTING_DISABLED: "true"
+      INFLUXDB_DATA_QUERY_LOG_ENABLED: "false"
+      # Users and the database, created on the first start (empty volume)
+      INFLUXDB_DB: ${INFLUXDB_DB:-mycodo_stats}
+      INFLUXDB_ADMIN_USER: ${INFLUXDB_ADMIN_USER:?set INFLUXDB_ADMIN_USER in .env}
+      INFLUXDB_ADMIN_PASSWORD: ${INFLUXDB_ADMIN_PASSWORD:?set INFLUXDB_ADMIN_PASSWORD in .env}
+      INFLUXDB_WRITE_USER: ${INFLUXDB_WRITE_USER:-mycodo_stats}
+      INFLUXDB_WRITE_USER_PASSWORD: ${INFLUXDB_WRITE_USER_PASSWORD:?set INFLUXDB_WRITE_USER_PASSWORD in .env}
+      INFLUXDB_READ_USER: ${INFLUXDB_READ_USER:-stats_reader}
+      INFLUXDB_READ_USER_PASSWORD: ${INFLUXDB_READ_USER_PASSWORD:?set INFLUXDB_READ_USER_PASSWORD in .env}
+    ports:
+      # Mycodo installs send to this port (forward it from the router)
+      - "${INFLUXDB_PORT:-8086}:8086"
+    volumes:
+      # InfluxDB runs as user 1500 in its image. A named volume takes the
+      # image's ownership; backups/ is set up by the scripts in scripts/.
+      - influxdb-data:/var/lib/influxdb
+      - ./backups:/backups
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  viewer:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      - influxdb
+    environment:
+      INFLUX_URL: http://influxdb:8086
+      INFLUX_DATABASE: ${INFLUXDB_DB:-mycodo_stats}
+      INFLUX_USER: ${INFLUXDB_READ_USER:-stats_reader}
+      INFLUX_PASSWORD: ${INFLUXDB_READ_USER_PASSWORD:?set INFLUXDB_READ_USER_PASSWORD in .env}
+      OWN_IDS_FILE: /config/own_ids.json
+    ports:
+      - "${VIEWER_PORT:-5000}:5000"
+    volumes:
+      - ./config:/config:ro
+      # Show times in the server's time zone, as before
+      - /etc/localtime:/etc/localtime:ro
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  influxdb-data:
