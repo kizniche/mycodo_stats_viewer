@@ -15,14 +15,18 @@ class QueryError(Exception):
     """InfluxDB refused the query or returned an error."""
 
 
-def query(influxql):
+def query(influxql, epoch=None):
     """
     Run one InfluxQL query and return its result as a dictionary with a
     'series' list, the same shape the influxdb package's ResultSet.raw had.
+    Times are RFC3339 strings, or integers if epoch is given ('ns', 's', ...).
     """
+    params = {'db': INFLUX_DATABASE, 'q': influxql}
+    if epoch:
+        params['epoch'] = epoch
     response = requests.get(
         f'{INFLUX_URL}/query',
-        params={'db': INFLUX_DATABASE, 'q': influxql},
+        params=params,
         auth=(INFLUX_USER, INFLUX_PASSWORD) if INFLUX_USER else None,
         timeout=INFLUX_TIMEOUT)
     if response.status_code != 200:

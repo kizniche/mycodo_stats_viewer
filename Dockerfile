@@ -10,12 +10,14 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-# Run as an unprivileged user, not root
-RUN useradd --system --uid 10001 --no-create-home viewer
+# Run as an unprivileged user, not root. /data holds the stored copy of the
+# page data (store.py), in a Docker volume.
+RUN useradd --system --uid 10001 --no-create-home viewer \
+    && mkdir /data && chown viewer /data
 USER viewer
 
 EXPOSE 5000
 
-# One worker: the pages are built from one query and there's a single user.
-# The timeout allows long timeframes on a slow database.
-CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "1", "--threads", "4", "--timeout", "600", "--log-level", "info", "app:app"]
+# One worker: there's a single user. The timeout allows the first page load,
+# which reads the whole history into the stored copy.
+CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "1", "--threads", "4", "--timeout", "600", "--log-level", "info", "--no-control-socket", "app:app"]

@@ -18,6 +18,7 @@ from flask import render_template
 from flask import request
 
 import influx
+import store
 from config import COLUMNS
 from config import PI_VERSIONS
 from config import STATS
@@ -68,67 +69,32 @@ def default_page():
         if request.form.get('timeframe') in TIMEFRAMES:
             timeframe = request.form['timeframe']
 
-    app.logger.debug(f"0: {timeit.default_timer() - timer} sec")
+    # Read only what arrived since the last page load (store.py)
+    store.update()
+    app.logger.debug(f"update: {timeit.default_timer() - timer:.2f} s")
 
-    stats_data = get_stats_data(timeframe)
+    latest = store.latest(int(time.time()) - int(timeframe) * 86400)
+    ids, number_installed_devices = get_ids(latest, sort_type)
+
     parsed_data = {}
-
-    app.logger.debug(f"1: {timeit.default_timer() - timer} sec")
-
-    def get_value(data_input, data_name, return_type):
-        if data_input['name'] == data_name:
-            for key, value in data_input.items():
-                if key == 'values':
-                    if return_type == 'int':
-                        parsed_data[each_id][data_name] = f'{int(float(value[0][1]))}'
-                    elif return_type == 'float':
-                        parsed_data[each_id][data_name] = f'{float(value[0][1]):.1f}'
-                    elif return_type == 'str':
-                        parsed_data[each_id][data_name] = f'{str(value[0][1])}'
-                    elif return_type == 'bool':
-                        try:
-                            parsed_data[each_id][data_name] = f'{bool(int(value[0][1]))}'
-                        except:
-                            parsed_data[each_id][data_name] = 'False'
-
-    app.logger.debug(f"2: {timeit.default_timer() - timer} sec")
-
-    ids, number_installed_devices = get_ids(stats_data, sort_type, timeframe)
-
-    app.logger.debug(f"3: {timeit.default_timer() - timer} sec")
-
     for each_id in ids:
-        parsed_data[each_id] = {}
-        if each_id in OWN_IDS:
-            parsed_data[each_id]['host'] = OWN_IDS[each_id]
-        else:
-            parsed_data[each_id]['host'] = each_id
+        row = parsed_data[each_id] = {'host': OWN_IDS.get(each_id, each_id)}
+        stats_id = latest[each_id]
 
-        for series in stats_data['series']:
-            if series['tags']['anonymous_id'] == each_id:
-                if series['name'] == 'Mycodo_revision':
-                    for key, value in series.items():
-                        if key == 'values':
-                            # Convert UTC timestamp to local server timezone
-                            utc_datetime = datetime.strptime(value[0][0][0:19], "%Y-%m-%dT%H:%M:%S")
-                            now_timestamp = time.time()
-                            offset = datetime.fromtimestamp(now_timestamp) - datetime.utcfromtimestamp(now_timestamp)
-                            parsed_data[each_id]['time'] = datetime.strftime(utc_datetime + offset, "%Y-%m-%d %H:%M:%S")
-                            break
+        if 'Mycodo_revision' in stats_id:
+            # Last report, in the server's time zone
+            report_time = datetime.fromtimestamp(stats_id['Mycodo_revision'][1] // store.NS)
+            row['time'] = report_time.strftime("%Y-%m-%d %H:%M")
 
-                for stat, stat_type, _ in STATS:
-                    get_value(series, stat, stat_type)
+        for stat, stat_type, _ in STATS:
+            if stat in stats_id:
+                row[stat] = format_value(stats_id[stat][0], stat_type)
 
-        if parsed_data[each_id].get('RPi_revision') in PI_VERSIONS:
-            parsed_data[each_id]['RPi_revision'] = PI_VERSIONS[parsed_data[each_id]['RPi_revision']]
+        if row.get('RPi_revision') in PI_VERSIONS:
+            row['RPi_revision'] = PI_VERSIONS[row['RPi_revision']]
 
-        if 'alembic_version' in parsed_data[each_id]:
-            parsed_data[each_id]['alembic_version'] = parsed_data[each_id]['alembic_version'][:4]
-
-        if 'time' in parsed_data[each_id]:
-            parsed_data[each_id]['time'] = parsed_data[each_id]['time'][:-3]
-
-    app.logger.debug(f"4: {timeit.default_timer() - timer} sec")
+        if 'alembic_version' in row:
+            row['alembic_version'] = row['alembic_version'][:4]
 
     country_convert = {
         "HK": "CN"
@@ -151,26 +117,34 @@ def default_page():
             else:
                 countries_count[country]["count"] = 1
 
-    app.logger.debug(f"5: {timeit.default_timer() - timer} sec")
-
-    # Get data for chart
-    past_stats_count = past_stats_data_count()
-
-    app.logger.debug(f"6: {timeit.default_timer() - timer} sec")
+    app.logger.debug(f"page: {timeit.default_timer() - timer:.2f} s")
 
     return render_template('index.html',
                            columns=COLUMNS,
                            timeframe=timeframe,
                            sort_type=sort_type,
-                           stats_data=stats_data,
                            ids=ids,
                            countries_count=countries_count,
                            number_installed_devices=number_installed_devices,
                            own_ids=OWN_IDS,
                            parsed_data=parsed_data,
-                           past_stats_count=past_stats_count,
+                           past_stats_count=store.weekly(),
                            pi_versions=PI_VERSIONS,
                            stats=STATS)
+
+
+def format_value(value, stat_type):
+    """Format a stored value the way the page shows it."""
+    if stat_type == 'int':
+        return f'{int(float(value))}'
+    if stat_type == 'float':
+        return f'{float(value):.1f}'
+    if stat_type == 'bool':
+        try:
+            return f'{bool(int(value))}'
+        except (TypeError, ValueError):
+            return 'False'
+    return f'{value}'
 
 
 @app.route('/id/<stat_id>', methods=('GET', 'POST'))
@@ -246,29 +220,6 @@ def format_datetime(value):
 app.jinja_env.filters['datetime'] = format_datetime
 
 
-def past_stats_data_count():
-    """Return data from past_seconds until present from influxdb"""
-    try:
-        query_str = """SELECT DISTINCT("anonymous_id")
-                       FROM (SELECT value, "anonymous_id" FROM num_relays)
-                       GROUP BY time(7d)
-                    """
-
-        raw_data = influx.query(query_str)
-
-        dict_day_number_users = {}
-        for each_set in raw_data['series'][0]['values']:
-            if each_set[0] not in dict_day_number_users:
-                dict_day_number_users[each_set[0]] = 0
-            dict_day_number_users[each_set[0]] += 1
-
-        return dict_day_number_users
-
-    except Exception:
-        app.logger.exception("past_stats_data_count()")
-        return None
-
-
 def get_stats_data_id(stat_id):
     """Return all statistics data for an id (checked against ID_PATTERN by the caller)"""
     return influx.query("""SELECT value
@@ -279,31 +230,19 @@ def get_stats_data_id(stat_id):
                         """.format(stat_id))
 
 
-def get_stats_data(time_days):
-    """Return all statistics data for the past time_days days (one of TIMEFRAMES)"""
-    return influx.query("""SELECT last(value)
-                           FROM /.*/
-                           WHERE time > now() - {time}d
-                           GROUP BY *
-                           ORDER BY time DESC
-                           LIMIT 1
-                        """.format(time=int(time_days)))
-
-
-def get_ids(data, measurement, time_days):
+def get_ids(latest, measurement):
     """Return a dictionary of user ids sorted based on measurement"""
-    number_installed_devices = 0
-
     # Create dictionary of ID (value) and category (value)
     dict_ids = {}
-    for each_data in data['series']:
-        if each_data['name'] == measurement:
+    for anonymous_id, stats_id in latest.items():
+        if measurement in stats_id:
+            value = stats_id[measurement][0]
             try:  # Turn to float if string represents numerical value
-                dict_ids[each_data['tags']['anonymous_id']] = float(each_data['values'][0][1])
-            except:
-                dict_ids[each_data['tags']['anonymous_id']] = each_data['values'][0][1]
-            if len(each_data['tags']['anonymous_id']) == 10:
-                number_installed_devices += 1
+                dict_ids[anonymous_id] = float(value)
+            except (TypeError, ValueError):
+                dict_ids[anonymous_id] = value
+
+    number_installed_devices = sum(1 for anonymous_id in dict_ids if len(anonymous_id) == 10)
 
     # Sort lowest to highest by values (measurement)
     sorted_dict_ids = OrderedDict()

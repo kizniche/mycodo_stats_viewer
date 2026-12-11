@@ -19,6 +19,12 @@ This is not meant for public use (my server stores the data and is only readable
 
 The database is kept in the Docker volume `mycodo-stats_influxdb-data`, and backups in `backups/` next to this file.
 
+The viewer keeps a copy of what the main page shows (the latest statistics of each install, and installs per week) in the volume `mycodo-stats_viewer-data`. Opening the page first reads only what arrived since the last time. The first time reads the whole history, in pieces, which takes a few minutes; to do it ahead of time:
+
+```bash
+docker compose exec viewer python store.py
+```
+
 ### Setup
 
 Needs Docker with the compose plugin.
