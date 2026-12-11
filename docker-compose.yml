@@ -44,9 +44,11 @@ services:
       INFLUX_USER: ${INFLUXDB_READ_USER:-stats_reader}
       INFLUX_PASSWORD: ${INFLUXDB_READ_USER_PASSWORD:?set INFLUXDB_READ_USER_PASSWORD in .env}
       OWN_IDS_FILE: /config/own_ids.json
+      STORE_PATH: /data/viewer.db
     ports:
       - "${VIEWER_PORT:-5000}:5000"
     volumes:
+      - viewer-data:/data
       - ./config:/config:ro
       # Show times in the server's time zone, as before
       - /etc/localtime:/etc/localtime:ro
@@ -57,3 +59,4 @@ services:
 
 volumes:
   influxdb-data:
+  viewer-data:
