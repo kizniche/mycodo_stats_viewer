@@ -24,6 +24,25 @@
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
   window.addEventListener('resize', () => charts.forEach(c => c.resize()));
 
+  // Overview: search and filter the module types table
+  const moduleFilter = document.getElementById('module-filter');
+  if (moduleFilter) {
+    const search = moduleFilter.querySelector('input');
+    const kind = moduleFilter.querySelector('select');
+    const rows = document.querySelectorAll('#module-table tbody tr[data-kind]');
+    const apply = () => {
+      const q = search.value.trim().toLowerCase();
+      let shown = 0;
+      rows.forEach(r => {
+        r.hidden = (kind.value && r.dataset.kind !== kind.value) || (q && !r.textContent.toLowerCase().includes(q));
+        if (!r.hidden) shown++;
+      });
+      document.getElementById('module-none').hidden = shown > 0 || !rows.length;
+    };
+    search.addEventListener('input', apply);
+    kind.addEventListener('change', apply);
+  }
+
   // Installs page: apply a filter as soon as it changes
   const filters = document.getElementById('filters');
   if (filters) filters.querySelectorAll('select').forEach(s => s.addEventListener('change', () => filters.submit()));
@@ -160,6 +179,12 @@
       barChart('chart-models', data.models, data.installs, css('--bar-3'));
       featuresChart();
       mapChart();
+      const d = data.details;
+      if (d && d.installs) {
+        barChart('chart-arch', d.architectures, d.installs, css('--bar-1'));
+        barChart('chart-python', d.pythons, d.installs, css('--bar-2'));
+        barChart('chart-install-type', d.install_types, d.installs, css('--bar-3'));
+      }
     } else if (page === 'install') {
       configChart();
     }

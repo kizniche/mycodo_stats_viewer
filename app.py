@@ -17,11 +17,16 @@ from flask import url_for
 
 import influx
 import store
+from display import MODULE_KINDS
+from display import architecture_name
 from display import country_name
 from display import minor_version
+from display import module_name
 from display import newest_minor_versions
 from display import os_name
+from display import os_release_name
 from display import pi_model
+from display import python_minor
 from display import version_key
 
 app = Flask(__name__)
@@ -127,6 +132,16 @@ def to_number(value, cast=int):
         return None
 
 
+def load_point(stored):
+    """The fields of a stored install_details or module_counts point, or None."""
+    if not stored:
+        return None
+    try:
+        return json.loads(stored[0])
+    except ValueError:
+        return None
+
+
 def install_rows(days):
     """One row per install that reported in the timeframe, from the stored copy."""
     latest = store.latest(int(time.time()) - days * 86400 if days else 0)
@@ -137,6 +152,21 @@ def install_rows(days):
             continue
         value = {stat: stored[0] for stat, stored in stats.items()}
         model, memory = pi_model(value.get('RPi_revision'))
+
+        # Sent from Mycodo 8.20, all in one write with the other statistics, so
+        # each report's points share a time. Older points are from an earlier
+        # report: details from before a downgrade, or module counts from before
+        # the last module was deleted (an install with none sends no counts).
+        report_time = stats['Mycodo_revision'][1]
+        details = load_point(stats.get('install_details'))
+        if details is not None and stats['install_details'][1] < report_time:
+            details = None
+        modules = None
+        if details is not None:
+            modules = load_point(stats.get('module_counts'))
+            if modules is None or stats['module_counts'][1] < report_time:
+                modules = {}
+
         row = {
             'id': install_id,
             'name': OWN_IDS.get(install_id),
@@ -150,6 +180,12 @@ def install_rows(days):
             'country_name': country_name(value.get('country')),
             'uptime': to_number(value.get('uptime'), float),
             'ram': to_number(value.get('ram_use_mb')),
+            'details': details is not None,
+            'arch': architecture_name(details.get('architecture')) if details else None,
+            'python': details.get('python_version') if details else None,
+            'os_release': os_release_name(details.get('os_release')) if details else None,
+            'docker': bool(details.get('docker')) if details else None,
+            'modules': modules,
         }
         for key, total, active in ITEMS:
             row[key] = to_number(value.get(total))
@@ -210,6 +246,26 @@ def overview():
         })
     features.sort(key=lambda f: -f['share'])
 
+    # From Mycodo 8.20: installs that sent install details and module counts
+    sent = [r for r in rows if r['details']]
+    module_totals = {}
+    for r in sent:
+        for key, count in r['modules'].items():
+            installs_using, in_use = module_totals.get(key, (0, 0))
+            module_totals[key] = (installs_using + 1, in_use + (to_number(count) or 0))
+    module_types = []
+    for key, (installs_using, in_use) in module_totals.items():
+        kind, name = module_name(key)
+        module_types.append({'kind': kind, 'name': name, 'installs': installs_using, 'in_use': in_use,
+                             'share': round(100 * installs_using / len(sent))})
+    module_types.sort(key=lambda m: (-m['installs'], -m['in_use'], m['kind'], m['name'].lower()))
+    details = {
+        'installs': len(sent),
+        'architectures': top(Counter(r['arch'] for r in sent), 5),
+        'pythons': top(Counter(python_minor(r['python']) for r in sent), 5),
+        'install_types': Counter('Docker' if r['docker'] else 'Native' for r in sent).most_common(),
+    }
+
     since = int(time.time()) - days * 86400
     summary = {
         'installs': len(rows),
@@ -231,9 +287,11 @@ def overview():
         'models': top(Counter(r['model'] for r in rows), 9),
         'features': features,
         'countries': [[code, country_name(code), n] for code, n in countries.most_common() if code != 'None'],
+        'details': details,
     }
     return render_template('overview.html', page='overview', days=days, summary=summary, notice=notice,
                            countries=[(country_name(c), n) for c, n in countries.most_common()],
+                           details=details, module_types=module_types, module_kinds=list(MODULE_KINDS.values()),
                            chart_data=chart_data)
 
 
@@ -333,13 +391,21 @@ def install(install_id):
                   for report in reports if to_number(report.get(total)) is not None]
         chart_series.append(['PIDs' if key == 'pids' else key.capitalize(), points])
 
+    kind_order = list(MODULE_KINDS.values())
+    modules = []
+    for key, count in (summary['modules'] or {}).items():
+        kind, name = module_name(key)
+        modules.append((kind, name, to_number(count)))
+    modules.sort(key=lambda m: (kind_order.index(m[0]) if m[0] in kind_order else len(kind_order),
+                                -(m[2] or 0), m[1].lower()))
+
     newest_first = list(reversed(reports))
     pages = max(1, math.ceil(len(newest_first) / PER_PAGE))
     page_number = get_page(pages)
     return render_template('install.html', page='install', days=None, install=summary, notice=notice,
                            upgrades=upgrades, error=error, report_count=len(reports),
                            reports=newest_first[(page_number - 1) * PER_PAGE:page_number * PER_PAGE],
-                           page_number=page_number, pages=pages, items=ITEMS,
+                           page_number=page_number, pages=pages, items=ITEMS, modules=modules,
                            chart_data={'series': chart_series})
 
 

@@ -14,6 +14,12 @@
     <div class="fact"><div class="label">Last report</div><div class="value">{{ install.last|datetime }}</div></div>
     <div class="fact"><div class="label">Uptime</div><div class="value">{{ install.uptime|number }} days</div></div>
     <div class="fact"><div class="label">Daemon memory</div><div class="value">{{ install.ram|number }} MB</div></div>
+    {% if install.details %}
+    <div class="fact"><div class="label">CPU architecture</div><div class="value">{{ install.arch }}</div></div>
+    <div class="fact"><div class="label">Python</div><div class="value">{{ install.python or '–' }}</div></div>
+    <div class="fact"><div class="label">OS release</div><div class="value">{{ install.os_release }}</div></div>
+    <div class="fact"><div class="label">Install type</div><div class="value">{{ 'Docker' if install.docker else 'Native' }}</div></div>
+    {% endif %}
   </div>
 </div>
 
@@ -34,6 +40,26 @@
     <h2>Configuration over time</h2>
     <div class="sub">Counts in each report</div>
     <div class="chart" id="chart-config"></div>
+  </div>
+  <div class="card wide">
+    <h2>Module types in use</h2>
+    {% if install.modules is none %}
+    <div class="sub">Sent by Mycodo 8.20 and newer</div>
+    <div class="empty">This install hasn't sent them.</div>
+    {% elif not modules %}
+    <div class="sub">At the last report</div>
+    <div class="empty">No modules configured at the last report.</div>
+    {% else %}
+    <div class="sub">At the last report: {{ modules|length }} type{{ 's' if modules|length != 1 }}, {{ modules|sum(attribute=2)|number }} in all. Custom modules are counted together, without their names.</div>
+    <div class="tablewrap short">
+      <table>
+        <thead><tr><th>Module type</th><th>Kind</th><th class="num">Configured</th></tr></thead>
+        <tbody>
+          {% for kind, name, count in modules %}<tr><td>{{ name }}</td><td>{{ kind }}</td><td class="num">{{ count|number }}</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
   </div>
   <div class="card wide">
     <h2>Reports</h2>
