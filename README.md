@@ -1,6 +1,6 @@
 ## Mycodo Anonymous Statistics Viewer
 
-Version: 2.0.0
+Version: 2.1.0
 
 [![Codacy Badge](https://api.codacy.com/project/badge/Grade/1ee7570c9e834104bf399e5064f0e0fc)](https://www.codacy.com/app/Mycodo/mycodo_stats_viewer?utm_source=github.com&amp;utm_medium=referral&amp;utm_content=kizniche/mycodo_stats_viewer&amp;utm_campaign=Badge_Grade)
 
@@ -15,11 +15,14 @@ This is not meant for public use (my server stores the data and is only readable
 ### What runs
 
 - **influxdb**: InfluxDB 1.13 with authentication on. Mycodo installs write with a write-only user; the viewer reads with a read-only user.
-- **viewer**: the web page (Flask and gunicorn), at `http://<server>:5000` by default.
+- **viewer**: the web pages (Flask and gunicorn), at `http://<server>:5000` by default:
+  - **Overview** (`/`): summary, installs per week (total or by Mycodo version), versions, operating systems, hardware, features in use, and a map of countries, for a chosen timeframe.
+  - **Installs** (`/installs`): every install that reported in the timeframe, with search, filters, sorting and pages.
+  - **Install** (`/install/<id>`): one install's details, version history, configuration over time and reports.
 
 The database is kept in the Docker volume `mycodo-stats_influxdb-data`, and backups in `backups/` next to this file.
 
-The viewer keeps a copy of what the main page shows (the latest statistics of each install, and installs per week) in the volume `mycodo-stats_viewer-data`. Opening the page first reads only what arrived since the last time. The first time reads the whole history, in pieces, which takes a few minutes; to do it ahead of time:
+The viewer keeps a copy of what the pages show (the latest statistics and first report of each install, installs per week, and installs per version per week) in the volume `mycodo-stats_viewer-data`. Opening the page first reads only what arrived since the last time. The first time reads the whole history, in pieces, which takes a few minutes; to do it ahead of time:
 
 ```bash
 docker compose exec viewer python store.py
@@ -92,3 +95,22 @@ docker compose exec influxdb sh -c 'influx -username "$INFLUXDB_READ_USER" -pass
 ```
 
 uses the read-only user from `.env` without typing the password.
+
+### Development and tests
+
+```bash
+python -m venv env
+env/bin/pip install -r requirements.txt pytest
+env/bin/python -m pytest tests
+```
+
+The tests replace InfluxDB and the stored copy with sample data, so they need neither.
+
+### Licence
+
+GPL-3.0, see `LICENSE`.
+
+Included from elsewhere:
+
+- `static/vendor/echarts/`: [Apache ECharts](https://echarts.apache.org/) 5.5.1, Apache License 2.0 (its `LICENSE` and `NOTICE` are next to it).
+- `static/vendor/natural-earth/`: country shapes from [Natural Earth](https://www.naturalearthdata.com/), public domain.

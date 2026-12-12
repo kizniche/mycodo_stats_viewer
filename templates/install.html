@@ -1,0 +1,66 @@
+{% extends 'base.html' %}
+{% block title %}{{ install.name or install.id }} · Mycodo statistics{% endblock %}
+{% block content %}
+<div class="sub"><a href="{{ url_for('installs') }}">← Installs</a></div>
+<h1>{% if install.name %}{{ install.name }} <span class="h1note">{{ install.id }}</span>{% else %}{{ install.id }}{% endif %}</h1>
+
+<div class="card facts-card">
+  <div class="facts">
+    <div class="fact"><div class="label">Hardware</div><div class="value">{{ install.model }}{% if install.memory %} · {{ install.memory }}{% endif %}</div></div>
+    <div class="fact"><div class="label">Operating system</div><div class="value">{{ install.os }}</div></div>
+    <div class="fact"><div class="label">Country</div><div class="value">{{ install.country_name }}</div></div>
+    <div class="fact"><div class="label">Mycodo version</div><div class="value">{{ install.version }}</div></div>
+    <div class="fact"><div class="label">First report</div><div class="value">{{ install.first|date }}</div></div>
+    <div class="fact"><div class="label">Last report</div><div class="value">{{ install.last|datetime }}</div></div>
+    <div class="fact"><div class="label">Uptime</div><div class="value">{{ install.uptime|number }} days</div></div>
+    <div class="fact"><div class="label">Daemon memory</div><div class="value">{{ install.ram|number }} MB</div></div>
+  </div>
+</div>
+
+{% if error %}<div class="empty">Could not read this install's reports: {{ error }}</div>{% endif %}
+
+<div class="grid cards">
+  <div class="card">
+    <h2>Version history</h2>
+    <div class="sub">{{ upgrades|length }} version{{ 's' if upgrades|length != 1 }} since {{ install.first|date }}</div>
+    <ul class="timeline">
+      {% for u in upgrades %}
+      <li><span class="when">{{ u.time|date }}</span>
+        <span>{% if u.from %}Upgraded {{ u.from }} → <b>{{ u.version }}</b>{% else %}First report on <b>{{ u.version }}</b>{% endif %}</span></li>
+      {% endfor %}
+    </ul>
+  </div>
+  <div class="card">
+    <h2>Configuration over time</h2>
+    <div class="sub">Counts in each report</div>
+    <div class="chart" id="chart-config"></div>
+  </div>
+  <div class="card wide">
+    <h2>Reports</h2>
+    <div class="sub">{{ report_count|number }} reports, newest first</div>
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th><th>Version</th><th class="num">Uptime (d)</th>
+            {% for key, _, _ in items %}<th class="num">{{ 'PIDs' if key == 'pids' else key|capitalize }}</th>{% endfor %}
+            <th class="num">RAM (MB)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for report in reports %}
+          <tr>
+            <td>{{ report.time|datetime }}</td>
+            <td>{{ report.get('Mycodo_revision') or '–' }}</td>
+            <td class="num">{{ report.get('uptime')|float|round(1) if report.get('uptime') not in (none, '') else '–' }}</td>
+            {% for key, total, _ in items %}<td class="num">{{ report.get(total)|float|int if report.get(total) not in (none, '') else '–' }}</td>{% endfor %}
+            <td class="num">{{ report.get('ram_use_mb')|float|round|int if report.get('ram_use_mb') not in (none, '') else '–' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include 'pager.html' %}
+  </div>
+</div>
+{% endblock %}

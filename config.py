@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 from collections import OrderedDict
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 
 STATS = [
     ('uptime', 'float', 'Uptime'),
@@ -29,83 +29,6 @@ STATS = [
     ('num_actions', 'int', 'Actions'),
 ]
 
-COLUMNS = [
-    ('ID', 'id', ''),
-    ('Last', 'last', ''),
-    ('Up', 'uptime', ''),
-    ('OS', 'os_version', ''),
-    ('M.v', 'Mycodo_revision', ''),
-    ('Mas', 'master_branch', ''),
-    ('A.v', 'alembic_version', ''),
-    ('Pi', 'RPi_revision', ''),
-    ('Loc', 'country', ''),
-    ('Strt', 'daemon_startup_seconds', ''),
-    ('RAM', 'ram_use_mb', ''),
-    ('Out', 'num_relays', ''),
-    ('In', 'num_sensors', 'num_sensors_active'),
-    ('Con', 'num_conditionals', 'num_conditionals_active'),
-    ('Tr', 'num_triggers', 'num_triggers_active'),
-    ('Me', 'num_methods', 'num_methods_in_pid'),
-    ('PID', 'num_pids', 'num_pids_active'),
-    ('Func', 'num_functions', 'num_functions_active'),
-    ('Act', 'num_actions', ''),
-]
-
-PI_VERSIONS = {
-    'Beta': '1Beta',
-    '0002': '1B',
-    '0003': '1B',  # ECN0001
-    '0004': '1B',
-    '0005': '1B',
-    '0006': '1B',
-    '0007': '1A',
-    '0008': '1A',
-    '0009': '1A',
-    '0010': '1B+',
-    '000d': '1B',
-    '000e': '1B',
-    '000f': '1B',
-    '100000e': '1B',
-    '0011': 'CM1',
-    '0012': '1A+',
-    '0013': '1B+',
-    '0014': 'CM1',
-    '0015': '1A+',
-    '2a01041': '2B',
-    'a22082': '3B',
-    'a020d3': '3B+',
-
-    '900021': '1A+',  # Sony UK
-    '900032': '1B+',  # Sony UK
-    '900092': 'Zero',  # Sony UK
-    '900093': 'Zero',  # Sony UK
-    '9000c1': 'ZeroW',  # Sony UK
-    '920093': 'Zero',  # Embest
-    '9020e0': '3A+',  # Sony UK
-    'a01040': '2B',  # Sony UK
-    'a01041': '2B',  # Sony UK
-
-    'a02082': '3B',  # Sony UK
-    'a020a0': 'CM3',  # & Lite, Sony UK
-    'a52082': '3B',  # Stadium
-    'a21041': '2B',  # Embest
-    'a22042': '2B',  # BCM2837
-    '2a21041': '2B 1.1',
-    '2a02082': '3B',  # Embest
-    'a32082': '3BJap',  # Japan
-    '1a22082': '3BUnk',  # Unknown
-    '2a020d3': '3B+',
-    
-    'a03111': '4B 1.1 1GB',
-    'b03111': '4B 1.1 2GB',
-    'c03111': '4B 1.1 4GB',
-    'a03112': '4B 1.2 1GB',
-    'b03112': '4B 1.2 2GB',
-    'c03112': '4B 1.2 4GB',
-    'b03114': '4B 1.4 2GB',
-    'c03114': '4B 1.4 4GB',
-    'd03114': '4B 1.4 8GB'
-}
 
 countries = OrderedDict([
     ("AF", {"name": "Afghanistan", "continent": "Asia"}),

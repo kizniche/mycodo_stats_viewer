@@ -1,0 +1,65 @@
+{% extends 'base.html' %}
+{% block title %}Installs · Mycodo statistics{% endblock %}
+{% block content %}
+{% set tf = {1: 'the last 24 hours', 7: 'the last 7 days', 30: 'the last 30 days', 365: 'the last year', 0: 'all time'}[days] %}
+<h1>Installs <span class="h1note">· {{ total|number }} reported in {{ tf }}</span></h1>
+
+<form class="controls" method="get" id="filters">
+  <input type="hidden" name="days" value="{{ days }}">
+  <input type="hidden" name="sort" value="{{ sort }}">
+  <input type="hidden" name="dir" value="{{ 'desc' if descending else 'asc' }}">
+  <input type="search" name="q" value="{{ filters.q }}" placeholder="Search ID, name, version, country, hardware">
+  <select name="version">
+    <option value="">All versions</option>
+    {% for v in options.version %}<option value="{{ v }}" {{ 'selected' if v == filters.version }}>{{ v }}</option>{% endfor %}
+  </select>
+  <select name="country">
+    <option value="">All countries</option>
+    {% for code, name in options.country %}<option value="{{ code }}" {{ 'selected' if code == filters.country }}>{{ name }}</option>{% endfor %}
+  </select>
+  <select name="model">
+    <option value="">All hardware</option>
+    {% for m in options.model %}<option value="{{ m }}" {{ 'selected' if m == filters.model }}>{{ m }}</option>{% endfor %}
+  </select>
+  <button type="submit">Apply</button>
+  {% if filters.q or filters.version or filters.country or filters.model %}
+  <a href="{{ link(q=None, version=None, country=None, model=None, page=None) }}">Clear</a>
+  {% endif %}
+</form>
+
+<div class="tablewrap">
+  <table>
+    <thead>
+      <tr>
+        {% for key, heading, explanation, numeric in columns %}
+        {% set next_desc = not descending if key == sort else key in ('last', 'first', 'version', 'uptime', 'ram') or numeric %}
+        <th class="{{ 'num' if numeric }}" title="{{ explanation }}">
+          <a href="{{ link(sort=key, dir='desc' if next_desc else 'asc', page=None) }}">{{ heading }}{% if key == sort %} <span class="arrow">{{ '▼' if descending else '▲' }}</span>{% endif %}</a>
+        </th>
+        {% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td><a href="{{ url_for('install', install_id=r.id) }}">{% if r.name %}<b>{{ r.name }}</b>{% else %}{{ r.id }}{% endif %}</a></td>
+        <td>{{ r.last|datetime }}</td>
+        <td>{{ r.first|date }}</td>
+        <td>{{ r.version }}{% if r.version == latest_version %} <span class="pill">latest</span>{% endif %}</td>
+        <td>{{ r.os }}</td>
+        <td>{{ r.model }}{% if r.memory %} <span class="muted">{{ r.memory }}</span>{% endif %}</td>
+        <td>{{ r.country_name }}</td>
+        <td class="num">{{ r.uptime|number }}</td>
+        {% for key in ('inputs', 'outputs', 'functions', 'actions', 'triggers', 'conditionals', 'pids', 'methods') %}
+        <td class="num">{{ r[key]|number }}{% if r[key] and r[key ~ '_active'] is defined %} <span class="muted">({{ r[key ~ '_active']|number }})</span>{% endif %}</td>
+        {% endfor %}
+        <td class="num">{{ r.ram|number }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="{{ columns|length }}" class="muted">No installs match.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% include 'pager.html' %}
+{% endblock %}

@@ -4,7 +4,9 @@ A stored copy of what the main page shows, so a page doesn't read the whole
 history from InfluxDB each time:
 
 - latest: the latest value of each statistic for each install
+- first_seen: when each install first reported
 - weekly: how many installs reported in each week
+- version_weeks: how many installs reported each major.minor version, per week
 
 It's updated when a page is opened, from only the data that arrived since
 the last update. The first update reads the whole history, in pieces so
@@ -20,6 +22,7 @@ import timeit
 
 import influx
 from config import STATS
+from display import minor_version
 
 STORE_PATH = os.environ.get('STORE_PATH', '/data/viewer.db')
 
@@ -58,6 +61,12 @@ def connect():
                       PRIMARY KEY (anonymous_id, stat))""")
     db.execute("CREATE TABLE IF NOT EXISTS weekly (week TEXT PRIMARY KEY, installs INTEGER)")
     db.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER)")
+    db.execute("CREATE TABLE IF NOT EXISTS first_seen (anonymous_id TEXT PRIMARY KEY, time INTEGER)")
+    db.execute("""CREATE TABLE IF NOT EXISTS version_weeks (
+                      week TEXT,
+                      version TEXT,
+                      installs INTEGER,
+                      PRIMARY KEY (week, version))""")
     return db
 
 
@@ -102,14 +111,40 @@ def update_latest(db, now):
         start = end
 
 
+def update_first_seen(db, now):
+    """Record when each install first reported (its oldest Mycodo_revision point)."""
+    until = get_meta(db, 'first_until')
+    start = HISTORY_START if until is None else until - OVERLAP_SECONDS
+
+    while start < now:
+        end = min(start + WINDOW_SECONDS, now)
+        where = f"time > {start * NS}"
+        if end < now:
+            where += f" AND time <= {end * NS}"
+        result = influx.query(
+            f'SELECT first(value) FROM "Mycodo_revision" WHERE {where} GROUP BY anonymous_id',
+            epoch='ns')
+        rows = [(series['tags']['anonymous_id'], series['values'][0][0]) for series in result['series']]
+        # Keep the oldest
+        db.executemany("""INSERT INTO first_seen (anonymous_id, time) VALUES (?, ?)
+                          ON CONFLICT (anonymous_id) DO UPDATE
+                          SET time = min(first_seen.time, excluded.time)""", rows)
+        set_meta(db, 'first_until', end)
+        db.commit()
+        start = end
+
+
+def week_start(until):
+    """Where to recount weeks from: the week before the one `until` falls in."""
+    if until is None:
+        return (HISTORY_START // WEEK_SECONDS) * WEEK_SECONDS
+    # The week of the previous update was still filling then
+    return (until // WEEK_SECONDS) * WEEK_SECONDS - WEEK_SECONDS
+
+
 def update_weekly(db, now):
     """Count the installs reporting each week, from the week before the previous update."""
-    until = get_meta(db, 'weekly_until')
-    if until is None:
-        start = (HISTORY_START // WEEK_SECONDS) * WEEK_SECONDS
-    else:
-        # The week of the previous update was still filling then
-        start = (until // WEEK_SECONDS) * WEEK_SECONDS - WEEK_SECONDS
+    start = week_start(get_meta(db, 'weekly_until'))
 
     while start <= now:
         end = start + WEEKS_PER_QUERY * WEEK_SECONDS
@@ -133,6 +168,42 @@ def update_weekly(db, now):
     db.commit()
 
 
+def update_version_weeks(db, now):
+    """
+    Count the installs reporting each major.minor version per week (an install's
+    last report that week), from the week before the previous update.
+    """
+    start = week_start(get_meta(db, 'version_weeks_until'))
+
+    while start <= now:
+        end = start + WEEKS_PER_QUERY * WEEK_SECONDS
+        where = f"time >= {start * NS} AND time < {end * NS}"
+        result = influx.query(
+            f'SELECT last(value) FROM "Mycodo_revision" WHERE {where} '
+            f'GROUP BY time(7d), anonymous_id fill(none)')
+        counts = {}
+        for series in result['series']:
+            for week, version in series['values']:
+                if version is not None:
+                    key = (week, minor_version(version))
+                    counts[key] = counts.get(key, 0) + 1
+        # These weeks are counted again in full, so replace them
+        db.execute("DELETE FROM version_weeks WHERE week >= ? AND week < ?",
+                   (iso_week(start), iso_week(end)))
+        db.executemany("INSERT INTO version_weeks (week, version, installs) VALUES (?, ?, ?)",
+                       [(week, version, n) for (week, version), n in counts.items()])
+        db.commit()
+        start = end
+
+    set_meta(db, 'version_weeks_until', now)
+    db.commit()
+
+
+def iso_week(seconds):
+    """A week start as InfluxDB writes it: '2026-12-03T00:00:00Z'."""
+    return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(seconds))
+
+
 def update():
     """Bring the stored copy up to date. One update at a time."""
     with update_lock:
@@ -140,7 +211,9 @@ def update():
         db = connect()
         try:
             update_latest(db, now)
+            update_first_seen(db, now)
             update_weekly(db, now)
+            update_version_weeks(db, now)
         finally:
             db.close()
 
@@ -168,6 +241,25 @@ def weekly():
     db = connect()
     try:
         return dict(db.execute("SELECT week, installs FROM weekly ORDER BY week"))
+    finally:
+        db.close()
+
+
+def first_seen():
+    """When each install first reported, in seconds: {anonymous_id: seconds}"""
+    db = connect()
+    try:
+        return {anonymous_id: time_ns // NS
+                for anonymous_id, time_ns in db.execute("SELECT anonymous_id, time FROM first_seen")}
+    finally:
+        db.close()
+
+
+def version_weeks():
+    """Installs per week and major.minor version, oldest first: [(week, version, installs), ...]"""
+    db = connect()
+    try:
+        return db.execute("SELECT week, version, installs FROM version_weeks ORDER BY week").fetchall()
     finally:
         db.close()
 

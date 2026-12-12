@@ -24,11 +24,14 @@ def query(influxql, epoch=None):
     params = {'db': INFLUX_DATABASE, 'q': influxql}
     if epoch:
         params['epoch'] = epoch
-    response = requests.get(
-        f'{INFLUX_URL}/query',
-        params=params,
-        auth=(INFLUX_USER, INFLUX_PASSWORD) if INFLUX_USER else None,
-        timeout=INFLUX_TIMEOUT)
+    try:
+        response = requests.get(
+            f'{INFLUX_URL}/query',
+            params=params,
+            auth=(INFLUX_USER, INFLUX_PASSWORD) if INFLUX_USER else None,
+            timeout=INFLUX_TIMEOUT)
+    except requests.RequestException as err:
+        raise QueryError(f'Could not reach InfluxDB at {INFLUX_URL}: {err.__class__.__name__}') from err
     if response.status_code != 200:
         raise QueryError(f'{response.status_code} {response.text[:200]}')
 
