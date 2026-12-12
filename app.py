@@ -288,6 +288,12 @@ def installs():
                            latest_version=max((r['version'] for r in all_rows), key=version_key, default=None))
 
 
+@app.route('/favicon.ico')
+def favicon():
+    """For browsers and tools that ask for /favicon.ico without reading the page."""
+    return redirect(url_for('static', filename='favicon.png'), code=301)
+
+
 @app.route('/id/<install_id>')
 def old_install_link(install_id):
     """Links from the previous version of the viewer."""
