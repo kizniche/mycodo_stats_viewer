@@ -16,9 +16,9 @@ This is not meant for public use (my server stores the data and is only readable
 
 - **influxdb**: InfluxDB 1.13 with authentication on. Mycodo installs write with a write-only user; the viewer reads with a read-only user.
 - **viewer**: the web pages (Flask and gunicorn), at `http://<server>:5000` by default:
-  - **Overview** (`/`): summary, installs per week (total or by Mycodo version), versions, operating systems, hardware, features in use, and a map of countries, for a chosen timeframe.
+  - **Overview** (`/`): summary, installs per week (total or by Mycodo version), versions, operating systems, hardware, features in use, and a map of countries, for a chosen timeframe. From Mycodo 8.20 on, also CPU architecture, Python version, Docker or native install, and the module types in use.
   - **Installs** (`/installs`): every install that reported in the timeframe, with search, filters, sorting and pages.
-  - **Install** (`/install/<id>`): one install's details, version history, configuration over time and reports.
+  - **Install** (`/install/<id>`): one install's details, version history, configuration over time, module types in use (from 8.20) and reports.
 
 The database is kept in the Docker volume `mycodo-stats_influxdb-data`, and backups in `backups/` next to this file.
 

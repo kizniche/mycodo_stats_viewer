@@ -22,6 +22,16 @@ OS_NAMES = {
     '12.0': 'Debian 12 Bookworm', '13.0': 'Debian 13 Trixie', '14.0': 'Debian 14 Forky',
 }
 
+# CPU architectures, as platform.machine() names them (the kernel's
+# architecture: a 32-bit OS on a 64-bit kernel reports aarch64)
+ARCHITECTURES = {
+    'aarch64': 'ARM 64-bit', 'arm64': 'ARM 64-bit', 'armv8l': 'ARM 32-bit', 'armv7l': 'ARM 32-bit',
+    'armv6l': 'ARM 32-bit', 'x86_64': 'x86 64-bit', 'amd64': 'x86 64-bit', 'i686': 'x86 32-bit', 'i386': 'x86 32-bit',
+}
+
+# Module kinds in module_counts field names ('input:DHT22')
+MODULE_KINDS = {'input': 'Input', 'output': 'Output', 'function': 'Function', 'action': 'Action', 'widget': 'Widget'}
+
 # Countries the country list doesn't name
 EXTRA_COUNTRIES = {'TW': 'Taiwan', 'XK': 'Kosovo'}
 
@@ -84,3 +94,29 @@ def minor_version(version):
 def newest_minor_versions(versions, count):
     """The newest `count` major.minor versions among `versions`, oldest first."""
     return sorted({minor_version(v) for v in versions}, key=version_key)[-count:]
+
+
+def architecture_name(machine):
+    """'aarch64' to 'ARM 64-bit (aarch64)'."""
+    machine = (machine or '').strip()
+    if not machine:
+        return 'Unknown'
+    return f'{ARCHITECTURES[machine]} ({machine})' if machine in ARCHITECTURES else machine
+
+
+def python_minor(version):
+    """'3.11.2' to 'Python 3.11'."""
+    version = (version or '').strip()
+    return f"Python {'.'.join(version.split('.')[:2])}" if version else 'Unknown'
+
+
+def os_release_name(release):
+    """'debian 12' to 'Debian 12', 'ubuntu 24.04' to 'Ubuntu 24.04'."""
+    release = (release or '').strip()
+    return ' '.join(word[:1].upper() + word[1:] for word in release.split()) if release else 'Unknown'
+
+
+def module_name(key):
+    """'input:DHT22' to ('Input', 'DHT22'); custom modules are counted together."""
+    kind, _, name = key.partition(':')
+    return MODULE_KINDS.get(kind, kind.capitalize()), 'Custom modules' if name == 'custom' else name

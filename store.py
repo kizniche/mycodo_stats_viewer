@@ -7,6 +7,8 @@ history from InfluxDB each time:
 - first_seen: when each install first reported
 - weekly: how many installs reported in each week
 - version_weeks: how many installs reported each major.minor version, per week
+- latest also keeps each install's newest install_details and module_counts
+  points (sent from Mycodo 8.20), each as one JSON object of its fields
 
 It's updated when a page is opened, from only the data that arrived since
 the last update. The first update reads the whole history, in pieces so
@@ -14,6 +16,7 @@ InfluxDB's memory use stays low. To do the first update ahead of time:
 
     docker compose exec viewer python store.py
 """
+import json
 import os
 import sqlite3
 import threading
@@ -34,6 +37,11 @@ NS = 1_000_000_000
 
 # Statistics were first sent in 2016
 HISTORY_START = int(os.environ.get('HISTORY_START', '1451606400'))  # 2016-01-01 UTC
+
+# Measurements with several fields per point, sent from Mycodo 8.20, which
+# came out after this date
+DETAILS = ['install_details', 'module_counts']
+DETAILS_START = int(os.environ.get('DETAILS_START', '1796083200'))  # 2026-12-01 UTC
 
 # Read history in 30-day pieces. One query over the whole history needs more
 # memory than a 4 GB Pi has.
@@ -107,6 +115,41 @@ def update_latest(db, now):
                           SET value = excluded.value, time = excluded.time
                           WHERE excluded.time >= latest.time""", rows)
         set_meta(db, 'latest_until', end)
+        db.commit()
+        start = end
+
+
+def update_details(db, now):
+    """
+    Read each install's newest install_details and module_counts points since
+    the previous update. The whole point is kept, not the last value of each
+    field, so a module type an install no longer uses doesn't linger.
+    """
+    until = get_meta(db, 'details_until')
+    start = DETAILS_START if until is None else until - OVERLAP_SECONDS
+    measurements = ','.join(f'"{name}"' for name in DETAILS)
+
+    while start < now:
+        end = min(start + WINDOW_SECONDS, now)
+        where = f"time > {start * NS}"
+        if end < now:
+            where += f" AND time <= {end * NS}"
+        result = influx.query(
+            f"SELECT * FROM {measurements} WHERE {where} GROUP BY anonymous_id ORDER BY time DESC LIMIT 1",
+            epoch='ns')
+        rows = []
+        for series in result['series']:
+            point = dict(zip(series['columns'], series['values'][0]))
+            point_time = point.pop('time')
+            fields = {key: value for key, value in point.items() if value is not None}
+            rows.append((series['tags']['anonymous_id'], series['name'],
+                         json.dumps(fields, sort_keys=True), point_time))
+        db.executemany("""INSERT INTO latest (anonymous_id, stat, value, time)
+                          VALUES (?, ?, ?, ?)
+                          ON CONFLICT (anonymous_id, stat) DO UPDATE
+                          SET value = excluded.value, time = excluded.time
+                          WHERE excluded.time >= latest.time""", rows)
+        set_meta(db, 'details_until', end)
         db.commit()
         start = end
 
@@ -211,6 +254,7 @@ def update():
         db = connect()
         try:
             update_latest(db, now)
+            update_details(db, now)
             update_first_seen(db, now)
             update_weekly(db, now)
             update_version_weeks(db, now)

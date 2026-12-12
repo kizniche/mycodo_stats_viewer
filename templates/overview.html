@@ -64,14 +64,48 @@
   </div>
   <div class="card wide">
     <h2>From Mycodo 8.20</h2>
-    <div class="sub">New statistics, shown here once installs on 8.20 report them</div>
-    <div class="empty">This section will show, for installs on 8.20 and later:
+    {% if details.installs %}
+    <div class="sub">{{ details.installs|number }} of {{ summary.installs|number }} installs sent these (Mycodo 8.20 and newer)</div>
+    <div class="minis">
+      <div><h3>CPU architecture</h3><div class="sub">As the kernel reports it</div><div class="chart short" id="chart-arch"></div></div>
+      <div><h3>Python version</h3><div class="sub">That Mycodo runs on</div><div class="chart short" id="chart-python"></div></div>
+      <div><h3>Install type</h3><div class="sub">In Docker or installed directly</div><div class="chart short" id="chart-install-type"></div></div>
+    </div>
+    {% else %}
+    <div class="sub">Sent by Mycodo 8.20 and newer</div>
+    <div class="empty">No install on Mycodo 8.20 or newer reported in {{ tf }}. Once one does, this shows:
       <ul>
-        <li>CPU architecture (64-bit or 32-bit) and Python version</li>
+        <li>CPU architecture and Python version</li>
         <li>Docker or native install</li>
         <li>Module types in use: installs using each Input, Output, Function, Action and Widget type, most used first</li>
       </ul>
     </div>
+    {% endif %}
   </div>
+  {% if details.installs %}
+  <div class="card wide">
+    <div class="cardhead">
+      <div><h2>Module types in use</h2>
+        <div class="sub">Installs using each built-in module type, most used first. Custom modules are counted together, without their names.</div></div>
+      <div class="controls" id="module-filter">
+        <input type="search" placeholder="Search module types" aria-label="Search module types">
+        <select aria-label="Kind"><option value="">All kinds</option>{% for kind in module_kinds %}<option>{{ kind }}</option>{% endfor %}</select>
+      </div>
+    </div>
+    <div class="tablewrap short">
+      <table id="module-table">
+        <thead><tr><th>Module type</th><th>Kind</th><th class="num" title="Installs with at least one">Installs</th><th class="num">Share</th><th class="num" title="Configured across those installs">In use</th></tr></thead>
+        <tbody>
+          {% for m in module_types %}
+          <tr data-kind="{{ m.kind }}"><td>{{ m.name }}</td><td>{{ m.kind }}</td><td class="num">{{ m.installs|number }}</td><td class="num">{{ m.share }}%</td><td class="num">{{ m.in_use|number }}</td></tr>
+          {% else %}
+          <tr><td colspan="5" class="muted">None of these installs had modules configured</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="sub" id="module-none" hidden>No module type matches</div>
+  </div>
+  {% endif %}
 </div>
 {% endblock %}

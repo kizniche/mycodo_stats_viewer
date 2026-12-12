@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Every page renders, with the stored copy and InfluxDB replaced by sample data."""
+import json
 import time
 
 import pytest
@@ -18,9 +19,25 @@ def stats(version, last, os_version='12.0', model='c03115', country='US', inputs
             'num_relays': ('1', t), 'num_pids': ('0', t), 'uptime': ('3.5', t), 'ram_use_mb': ('120.4', t)}
 
 
+def details(last, architecture, docker, os_release, python, modules=None, modules_last=None):
+    """install_details and module_counts (Mycodo 8.20), stored as JSON like store.update_details()."""
+    stored = {'install_details': (json.dumps({'architecture': architecture, 'docker': docker,
+                                              'os_release': os_release, 'python_version': python}), last * NS)}
+    if modules is not None:
+        stored['module_counts'] = (json.dumps(modules), (modules_last or last) * NS)
+    return stored
+
+
 LATEST = {
-    'aaaaaaaaaa': stats('8.19.0', NOW - 3600),
-    'bbbbbbbbbb': stats('8.17.0', NOW - 5 * 86400, os_version='13.0', model='d04170', country='DE'),
+    # Sending the 8.20 statistics, with modules
+    'aaaaaaaaaa': {**stats('8.19.0', NOW - 3600),
+                   **details(NOW - 3600, 'aarch64', 0, 'debian 12', '3.11.2',
+                             {'input:DHT22': 2, 'input:custom': 1, 'output:wired': 3, 'widget:graph': 1})},
+    # Sending them from Docker, its modules since deleted (counts only from an older report)
+    'bbbbbbbbbb': {**stats('8.17.0', NOW - 5 * 86400, os_version='13.0', model='d04170', country='DE'),
+                   **details(NOW - 5 * 86400, 'x86_64', 1, 'debian 13', '3.12.3',
+                             {'input:DHT22': 1}, modules_last=NOW - 6 * 86400)},
+    # Before 8.20
     'cccccccccc': stats('8.16.2', NOW - 200 * 86400, country='None', inputs='0'),
 }
 
@@ -66,6 +83,53 @@ def test_overview_shows_decoded_names(client):
     assert 'Debian 13 Trixie' in page
     assert 'Pi 5' in page
     assert 'Germany' in page
+
+
+def chart_data(page):
+    return json.loads(page.split('id="chart-data">')[1].split('</script>')[0])
+
+
+def test_overview_new_statistics(client):
+    page = client.get('/?days=365').get_data(as_text=True)
+    assert '2 of 3 installs sent these' in page
+    data = chart_data(page)['details']
+    assert data['installs'] == 2
+    assert dict(data['architectures']) == {'ARM 64-bit (aarch64)': 1, 'x86 64-bit (x86_64)': 1}
+    assert dict(data['pythons']) == {'Python 3.11': 1, 'Python 3.12': 1}
+    assert dict(data['install_types']) == {'Native': 1, 'Docker': 1}
+    # Module types: only install a's current counts; b's are from before it deleted its modules
+    table = page.split('id="module-table"')[1].split('</table>')[0]
+    assert table.count('<tr data-kind') == 4
+    assert '<td>wired</td><td>Output</td><td class="num">1</td><td class="num">50%</td><td class="num">3</td>' in table
+    assert 'Custom modules' in table
+
+
+def test_overview_before_any_new_statistics(client, monkeypatch):
+    monkeypatch.setattr(store, 'latest', lambda since: {'cccccccccc': LATEST['cccccccccc']})
+    page = client.get('/?days=0').get_data(as_text=True)
+    assert 'No install on Mycodo 8.20 or newer reported' in page
+    assert 'module-table' not in page
+
+
+def test_install_page_new_statistics(client):
+    page = client.get('/install/aaaaaaaaaa').get_data(as_text=True)
+    for text in ('ARM 64-bit (aarch64)', '3.11.2', 'Debian 12', 'Native', '4 types, 7 in all',
+                 '<td>DHT22</td><td>Input</td><td class="num">2</td>'):
+        assert text in page, text
+    page = client.get('/install/bbbbbbbbbb').get_data(as_text=True)
+    assert 'x86 64-bit (x86_64)' in page and 'Docker' in page
+    assert 'No modules configured at the last report' in page
+    page = client.get('/install/cccccccccc').get_data(as_text=True)
+    assert "This install hasn't sent them" in page
+    assert 'CPU architecture' not in page
+
+
+def test_details_from_before_a_downgrade_are_ignored(monkeypatch):
+    downgraded = {**stats('8.19.0', NOW - 3600), **details(NOW - 86400, 'aarch64', 0, 'debian 12', '3.11.2', {})}
+    monkeypatch.setattr(store, 'latest', lambda since: {'dddddddddd': downgraded})
+    monkeypatch.setattr(store, 'first_seen', lambda: {})
+    row = viewer.install_rows(0)[0]
+    assert row['details'] is False and row['modules'] is None
 
 
 def test_installs_table(client):

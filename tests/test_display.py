@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 import pytest
 
-from display import country_name, minor_version, newest_minor_versions, os_name, pi_model, version_key
+from display import architecture_name, country_name, minor_version, module_name, newest_minor_versions, os_name, \
+    os_release_name, pi_model, python_minor, version_key
 
 
 @pytest.mark.parametrize('code,expected', [
@@ -48,3 +49,18 @@ def test_versions():
     assert minor_version('8.16.2') == '8.16'
     # The newest by release order, not by how many installs run them
     assert newest_minor_versions(['8.17.0', '8.19.0', '8.16.2', '8.18.0', '8.9.1'], 3) == ['8.17', '8.18', '8.19']
+
+
+def test_new_statistics_names():
+    assert architecture_name('aarch64') == 'ARM 64-bit (aarch64)'
+    assert architecture_name('armv7l') == 'ARM 32-bit (armv7l)'
+    assert architecture_name('x86_64') == 'x86 64-bit (x86_64)'
+    assert architecture_name('riscv64') == 'riscv64'
+    assert architecture_name('') == 'Unknown'
+    assert python_minor('3.11.2') == 'Python 3.11'
+    assert python_minor(None) == 'Unknown'
+    assert os_release_name('debian 12') == 'Debian 12'
+    assert os_release_name('ubuntu 24.04') == 'Ubuntu 24.04'
+    assert os_release_name('') == 'Unknown'
+    assert module_name('input:DHT22') == ('Input', 'DHT22')
+    assert module_name('function:custom') == ('Function', 'Custom modules')

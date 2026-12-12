@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """The stored copy, against a fake InfluxDB that answers the queries store.py makes."""
+import json
 import re
 import time
 
@@ -30,6 +31,18 @@ POINTS = {
 }
 
 
+# install_details and module_counts (Mycodo 8.20): several fields per point.
+# Install a moved to 64-bit and stopped using its output.
+DETAIL_POINTS = {
+    ('install_details', 'aaaaaaaaaa'): [
+        (NOW - 10 * 86400, {'architecture': 'armv7l', 'docker': 0, 'os_release': 'raspbian 11', 'python_version': '3.9.2'}),
+        (NOW - 3 * 86400, {'architecture': 'aarch64', 'docker': 0, 'os_release': 'debian 12', 'python_version': '3.11.2'})],
+    ('module_counts', 'aaaaaaaaaa'): [
+        (NOW - 10 * 86400, {'input:DHT22': 2, 'output:wired': 1}),
+        (NOW - 3 * 86400, {'input:DHT22': 3})],
+}
+
+
 def in_window(query, seconds):
     lower = re.search(r'time (>=?) (\d+)', query)
     upper = re.search(r'time (<=?) (\d+)', query)
@@ -52,7 +65,16 @@ class FakeInflux:
         self.queries.append(query)
         scale = NS if epoch == 'ns' else 1
         series = []
-        if 'DISTINCT' in query:  # installs per week (weekly)
+        if 'ORDER BY time DESC LIMIT 1' in query:  # newest install_details and module_counts
+            for (name, install), points in DETAIL_POINTS.items():
+                inside = [(t, fields) for t, fields in points if in_window(query, t)]
+                if f'"{name}"' in query and inside:
+                    # Like InfluxDB: a column for every field of the measurement, None where a point has none
+                    keys = sorted({key for (n, _), ps in DETAIL_POINTS.items() if n == name for _, f in ps for key in f})
+                    t, fields = inside[-1]
+                    series.append({'name': name, 'tags': {'anonymous_id': install}, 'columns': ['time'] + keys,
+                                   'values': [[t * scale] + [fields.get(key) for key in keys]]})
+        elif 'DISTINCT' in query:  # installs per week (weekly)
             weeks = {}
             for (name, install), points in POINTS.items():
                 if name == 'num_relays':
@@ -88,6 +110,7 @@ class FakeInflux:
 def fake(tmp_path, monkeypatch):
     monkeypatch.setattr(store, 'STORE_PATH', str(tmp_path / 'viewer.db'))
     monkeypatch.setattr(store, 'HISTORY_START', 1577836800)  # 2020-01-01, to keep the test quick
+    monkeypatch.setattr(store, 'DETAILS_START', NOW - 60 * 86400)
     fake = FakeInflux()
     monkeypatch.setattr(influx, 'query', fake)
     return fake
@@ -124,8 +147,8 @@ def test_next_update_reads_only_new_data(fake):
     store.update()
     fake.queries.clear()
     store.update()
-    # One piece of the latest values and first reports, and the recent weeks only
-    assert len(fake.queries) == 4
+    # One piece of the latest values, details and first reports, and the recent weeks only
+    assert len(fake.queries) == 5
     starts = [int(m.group(1)) // NS for q in fake.queries for m in [re.search(r'time >=? (\d+)', q)] if m]
     assert all(s > NOW - 3 * WEEK for s in starts)
 
@@ -139,3 +162,14 @@ def test_a_new_report_shows_on_the_next_update(fake):
         assert 'cccccccccc' in store.first_seen()
     finally:
         del POINTS[('Mycodo_revision', 'cccccccccc')]
+
+
+def test_details_keep_the_newest_point(fake):
+    store.update()
+    latest = store.latest(0)['aaaaaaaaaa']
+    assert json.loads(latest['install_details'][0]) == {
+        'architecture': 'aarch64', 'docker': 0, 'os_release': 'debian 12', 'python_version': '3.11.2'}
+    # The output it stopped using is gone, not kept from the older point
+    assert json.loads(latest['module_counts'][0]) == {'input:DHT22': 3}
+    assert latest['module_counts'][1] == (NOW - 3 * 86400) * NS
+    assert 'install_details' not in store.latest(0)['bbbbbbbbbb']
