@@ -52,8 +52,9 @@ h2 { font-size: 15px; margin: 0 0 2px; font-weight: 650; }
 .muted { color: var(--muted); }
 
 .grid { display: grid; gap: 14px; }
-.kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 14px; }
-.cards { grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); }
+.kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); margin-bottom: 14px; }
+/* Two cards per row (one on narrow screens), so pairs of charts line up evenly */
+.cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; box-shadow: var(--shadow); min-width: 0; }
 .wide { grid-column: 1 / -1; }
 .cardhead { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
@@ -101,8 +102,13 @@ th:first-child { z-index: 3; }
 .timeline li { display: flex; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--border); }
 .timeline .when { color: var(--muted); min-width: 100px; }
 
-@media (max-width: 720px) {
+@media (max-width: 860px) {
   .cards { grid-template-columns: 1fr; }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpis .kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }  /* an odd one out spans the row */
+}
+
+@media (max-width: 720px) {
   .mapwrap { grid-template-columns: 1fr; }
   .chart.map { height: 260px; }
   .kpi .value { font-size: 24px; }
