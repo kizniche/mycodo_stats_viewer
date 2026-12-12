@@ -67,7 +67,7 @@
     {% if details.installs %}
     <div class="sub">{{ details.installs|number }} of {{ summary.installs|number }} installs sent these (Mycodo 8.20 and newer)</div>
     <div class="minis">
-      <div><h3>CPU architecture</h3><div class="sub">As the kernel reports it</div><div class="chart short" id="chart-arch"></div></div>
+      <div><h3>CPU architecture</h3><div class="sub">The OS's, and the kernel's where it differs</div><div class="chart short" id="chart-arch"></div></div>
       <div><h3>Python version</h3><div class="sub">That Mycodo runs on</div><div class="chart short" id="chart-python"></div></div>
       <div><h3>Install type</h3><div class="sub">In Docker or installed directly</div><div class="chart short" id="chart-install-type"></div></div>
     </div>

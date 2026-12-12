@@ -52,11 +52,20 @@ def test_versions():
 
 
 def test_new_statistics_names():
+    # With Python's bits: the OS's, and the kernel's where it differs
+    assert architecture_name('aarch64', 64) == 'ARM 64-bit'
+    assert architecture_name('aarch64', 32) == 'ARM 32-bit, 64-bit kernel'
+    assert architecture_name('armv7l', 32) == 'ARM 32-bit'
+    assert architecture_name('armv6l', 32) == 'ARM 32-bit'
+    assert architecture_name('x86_64', 64) == 'x86 64-bit'
+    assert architecture_name('riscv64', 64) == 'riscv64'
+    # Without them, only the kernel's
     assert architecture_name('aarch64') == 'ARM 64-bit (aarch64)'
     assert architecture_name('armv7l') == 'ARM 32-bit (armv7l)'
-    assert architecture_name('x86_64') == 'x86 64-bit (x86_64)'
+    assert architecture_name('x86_64', None) == 'x86 64-bit (x86_64)'
     assert architecture_name('riscv64') == 'riscv64'
     assert architecture_name('') == 'Unknown'
+    assert architecture_name(None, 32) == 'Unknown'
     assert python_minor('3.11.2') == 'Python 3.11'
     assert python_minor(None) == 'Unknown'
     assert os_release_name('debian 12') == 'Debian 12'

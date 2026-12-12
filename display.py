@@ -22,11 +22,11 @@ OS_NAMES = {
     '12.0': 'Debian 12 Bookworm', '13.0': 'Debian 13 Trixie', '14.0': 'Debian 14 Forky',
 }
 
-# CPU architectures, as platform.machine() names them (the kernel's
-# architecture: a 32-bit OS on a 64-bit kernel reports aarch64)
+# CPU architectures, as platform.machine() names them, with the kernel's
+# bits: a 32-bit OS on a 64-bit kernel still reports aarch64
 ARCHITECTURES = {
-    'aarch64': 'ARM 64-bit', 'arm64': 'ARM 64-bit', 'armv8l': 'ARM 32-bit', 'armv7l': 'ARM 32-bit',
-    'armv6l': 'ARM 32-bit', 'x86_64': 'x86 64-bit', 'amd64': 'x86 64-bit', 'i686': 'x86 32-bit', 'i386': 'x86 32-bit',
+    'aarch64': ('ARM', 64), 'arm64': ('ARM', 64), 'armv8l': ('ARM', 32), 'armv7l': ('ARM', 32),
+    'armv6l': ('ARM', 32), 'x86_64': ('x86', 64), 'amd64': ('x86', 64), 'i686': ('x86', 32), 'i386': ('x86', 32),
 }
 
 # Module kinds in module_counts field names ('input:DHT22')
@@ -96,12 +96,23 @@ def newest_minor_versions(versions, count):
     return sorted({minor_version(v) for v in versions}, key=version_key)[-count:]
 
 
-def architecture_name(machine):
-    """'aarch64' to 'ARM 64-bit (aarch64)'."""
+def architecture_name(machine, python_bits=None):
+    """
+    The architecture Mycodo runs on, from the kernel's (machine) and Python's
+    bits (Mycodo 8.20 sends both): 'aarch64' and 32 to 'ARM 32-bit, 64-bit kernel'.
+    Without the bits, only the kernel's: 'aarch64' to 'ARM 64-bit (aarch64)'.
+    """
     machine = (machine or '').strip()
     if not machine:
         return 'Unknown'
-    return f'{ARCHITECTURES[machine]} ({machine})' if machine in ARCHITECTURES else machine
+    if machine not in ARCHITECTURES:
+        return machine
+    family, kernel_bits = ARCHITECTURES[machine]
+    if python_bits not in (32, 64):
+        return f'{family} {kernel_bits}-bit ({machine})'
+    if python_bits == kernel_bits:
+        return f'{family} {python_bits}-bit'
+    return f'{family} {python_bits}-bit, {kernel_bits}-bit kernel'
 
 
 def python_minor(version):

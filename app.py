@@ -181,7 +181,7 @@ def install_rows(days):
             'uptime': to_number(value.get('uptime'), float),
             'ram': to_number(value.get('ram_use_mb')),
             'details': details is not None,
-            'arch': architecture_name(details.get('architecture')) if details else None,
+            'arch': architecture_name(details.get('architecture'), details.get('python_bits')) if details else None,
             'python': details.get('python_version') if details else None,
             'os_release': os_release_name(details.get('os_release')) if details else None,
             'docker': bool(details.get('docker')) if details else None,

@@ -36,7 +36,8 @@ POINTS = {
 DETAIL_POINTS = {
     ('install_details', 'aaaaaaaaaa'): [
         (NOW - 10 * 86400, {'architecture': 'armv7l', 'docker': 0, 'os_release': 'raspbian 11', 'python_version': '3.9.2'}),
-        (NOW - 3 * 86400, {'architecture': 'aarch64', 'docker': 0, 'os_release': 'debian 12', 'python_version': '3.11.2'})],
+        (NOW - 3 * 86400, {'architecture': 'aarch64', 'docker': 0, 'os_release': 'debian 12', 'python_bits': 64,
+                           'python_version': '3.11.2'})],
     ('module_counts', 'aaaaaaaaaa'): [
         (NOW - 10 * 86400, {'input:DHT22': 2, 'output:wired': 1}),
         (NOW - 3 * 86400, {'input:DHT22': 3})],
@@ -168,7 +169,7 @@ def test_details_keep_the_newest_point(fake):
     store.update()
     latest = store.latest(0)['aaaaaaaaaa']
     assert json.loads(latest['install_details'][0]) == {
-        'architecture': 'aarch64', 'docker': 0, 'os_release': 'debian 12', 'python_version': '3.11.2'}
+        'architecture': 'aarch64', 'docker': 0, 'os_release': 'debian 12', 'python_bits': 64, 'python_version': '3.11.2'}
     # The output it stopped using is gone, not kept from the older point
     assert json.loads(latest['module_counts'][0]) == {'input:DHT22': 3}
     assert latest['module_counts'][1] == (NOW - 3 * 86400) * NS
