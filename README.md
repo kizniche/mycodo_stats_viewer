@@ -10,7 +10,9 @@ Mycodo installs that haven't turned off anonymous statistics send them to an Inf
 
 This is not meant for public use (my server stores the data and is only readable by me). It's here to show how the statistics are viewed, and to preserve the code.
 
-[![Mycodo Stats Viewer](screenshot.png)](https://github.com/kizniche/mycodo_stats_viewer)
+![Overview page, dark theme](screenshots/overview.png)
+
+![Installs page, light theme (install IDs hidden)](screenshots/installs.png)
 
 ### What runs
 

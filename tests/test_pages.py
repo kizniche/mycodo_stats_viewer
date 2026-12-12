@@ -106,6 +106,16 @@ def test_old_link_redirects(client):
     assert response.headers['Location'].endswith('/install/aaaaaaaaaa')
 
 
+def test_icon(client):
+    page = client.get('/?days=30').get_data(as_text=True)
+    assert 'favicon.svg' in page and 'apple-touch-icon.png' in page
+    for name in ('favicon.svg', 'favicon.png', 'apple-touch-icon.png'):
+        assert client.get('/static/' + name).status_code == 200, name
+    response = client.get('/favicon.ico')
+    assert response.status_code == 301
+    assert response.headers['Location'].endswith('/static/favicon.png')
+
+
 def test_pages_work_when_influxdb_is_down(client, monkeypatch):
     def unreachable(*args, **kwargs):
         raise viewer.influx.QueryError('Could not reach InfluxDB at http://influxdb:8086: ConnectionError')
