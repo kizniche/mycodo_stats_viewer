@@ -1,0 +1,77 @@
+{% extends 'base.html' %}
+{% block content %}
+{% set tf = {1: 'the last 24 hours', 7: 'the last 7 days', 30: 'the last 30 days', 365: 'the last year', 0: 'all time'}[days] %}
+<h1>Overview <span class="h1note">· installs that reported in {{ tf }}</span></h1>
+
+<div class="grid kpis">
+  <div class="card kpi">
+    <div class="label">Installs reporting</div>
+    <div class="value">{{ summary.installs|number }}</div>
+    <div class="delta">in {{ tf }}</div>
+  </div>
+  <div class="card kpi">
+    <div class="label">Installs, last full week</div>
+    {% if summary.last_week %}
+    <div class="value">{{ summary.last_week[1]|number }}</div>
+    <div class="delta">
+      {% if summary.year_ago %}
+      {% set change = ((summary.last_week[1] - summary.year_ago[1]) * 100 / summary.year_ago[1])|round|int %}
+      <span class="{{ 'up' if change >= 0 else 'down' }}">{{ '▲' if change >= 0 else '▼' }} {{ change|abs }}%</span>
+      vs a year ago ({{ summary.year_ago[1]|number }})
+      {% endif %}
+    </div>
+    {% else %}<div class="value">–</div>{% endif %}
+  </div>
+  <div class="card kpi">
+    <div class="label">On {{ summary.recent_minor or '–' }} or newer</div>
+    <div class="value">{{ (summary.on_recent * 100 / summary.installs)|round|int if summary.installs else 0 }}%</div>
+    <div class="delta">{{ summary.on_recent|number }} of {{ summary.installs|number }} · latest {{ summary.latest_version or '–' }}</div>
+  </div>
+  <div class="card kpi">
+    <div class="label">New installs</div>
+    <div class="value">{{ summary.new|number if summary.new is not none else '–' }}</div>
+    <div class="delta">{{ 'first report in ' ~ tf if summary.new is not none else 'choose a timeframe' }}</div>
+  </div>
+  <div class="card kpi">
+    <div class="label">Countries</div>
+    <div class="value">{{ summary.countries|number }}</div>
+    <div class="delta">{{ summary.unknown_country|number }} installs unknown</div>
+  </div>
+</div>
+
+<div class="grid cards">
+  <div class="card wide">
+    <div class="cardhead">
+      <div><h2>Installs per week</h2><div class="sub" id="weekly-sub">Installs that reported at least once in each week</div></div>
+      <div class="seg" id="weekly-mode">
+        <button type="button" data-mode="total" class="on">Total</button><button type="button" data-mode="versions">By version</button>
+      </div>
+    </div>
+    <div class="chart tall" id="chart-weekly"></div>
+  </div>
+  <div class="card"><h2>Mycodo version</h2><div class="sub">Latest release: {{ summary.latest_version or '–' }}</div><div class="chart" id="chart-versions"></div></div>
+  <div class="card"><h2>Operating system</h2><div class="sub">From the release number each install reports</div><div class="chart" id="chart-os"></div></div>
+  <div class="card"><h2>Hardware</h2><div class="sub">Raspberry Pi model, from its revision code</div><div class="chart" id="chart-models"></div></div>
+  <div class="card"><h2>Features in use</h2><div class="sub">Share of installs with at least one configured</div><div class="chart" id="chart-features"></div></div>
+  <div class="card wide">
+    <h2>Countries</h2>
+    <div class="mapwrap">
+      <div class="chart map" id="chart-map" data-geojson="{{ url_for('static', filename='vendor/natural-earth/countries-110m.json') }}"></div>
+      <div class="toplist">
+        {% for name, count in countries %}<div><span>{{ name }}</span><b>{{ count|number }}</b></div>{% endfor %}
+      </div>
+    </div>
+  </div>
+  <div class="card wide">
+    <h2>From Mycodo 8.20</h2>
+    <div class="sub">New statistics, shown here once installs on 8.20 report them</div>
+    <div class="empty">This section will show, for installs on 8.20 and later:
+      <ul>
+        <li>CPU architecture (64-bit or 32-bit) and Python version</li>
+        <li>Docker or native install</li>
+        <li>Module types in use: installs using each Input, Output, Function, Action and Widget type, most used first</li>
+      </ul>
+    </div>
+  </div>
+</div>
+{% endblock %}

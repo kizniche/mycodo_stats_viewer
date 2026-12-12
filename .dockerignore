@@ -7,3 +7,4 @@ scripts/
 screenshot.png
 __pycache__/
 *.pyc
+tests/

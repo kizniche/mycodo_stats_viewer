@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Mycodo statistics{% endblock %}</title>
+  <script>
+    // Apply the saved theme before the page draws, so it doesn't flash
+    try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body data-page="{{ page }}">
+<header>
+  <div class="bar">
+    <a class="brand" href="{{ url_for('overview', days=days) if days is not none else url_for('overview') }}">Mycodo statistics</a>
+    <nav>
+      <a href="{{ url_for('overview', days=days) if days is not none else url_for('overview') }}" class="{{ 'on' if page == 'overview' }}">Overview</a>
+      <a href="{{ url_for('installs', days=days) if days is not none else url_for('installs') }}" class="{{ 'on' if page in ('installs', 'install') }}">Installs</a>
+    </nav>
+    <div class="spacer"></div>
+    {% if days is not none %}
+    <div class="seg" title="Installs that reported in this period">
+      {% for value, label in timeframes.items() %}
+      <a href="{{ link(days=value, page=None) }}" class="{{ 'on' if value == days }}">{{ label }}</a>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <button class="iconbtn" id="theme" type="button" title="Switch between light and dark">Theme</button>
+  </div>
+</header>
+<main>
+{% if notice %}<div class="notice">{{ notice }}</div>{% endif %}
+{% block content %}{% endblock %}
+</main>
+{% if chart_data is defined %}
+<script type="application/json" id="chart-data">{{ chart_data|tojson }}</script>
+<script src="{{ url_for('static', filename='vendor/echarts/echarts.min.js') }}"></script>
+{% endif %}
+<script src="{{ url_for('static', filename='viewer.js') }}"></script>
+</body>
+</html>
