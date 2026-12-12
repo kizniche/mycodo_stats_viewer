@@ -73,14 +73,18 @@
     sub.textContent = 'Installs per Mycodo version (major.minor) each week, newest highlighted';
     const vw = data.version_weeks;
     const named = vw.series.filter(s => s[0] !== 'Older').map(s => s[0]);
+    // Oldest to newest, the same scales as the map: purple to yellow on dark,
+    // pale yellow to dark red on light. A thin line in the card colour separates bands.
     const ramp = isDark()
-      ? ['#3b4a63', '#3f5f86', '#3f77a8', '#3f90c8', '#4aa8dc', '#62c0e6', '#8fd6ee', '#f2c14e']
-      : ['#c9d3e1', '#a9bcd6', '#86a3cb', '#638abf', '#4672b0', '#2f5c9e', '#1d4785', '#e08a1e'];
+      ? ['#5b3a8e', '#4a4c9e', '#3e5ea8', '#2a83a8', '#25a28c', '#57bf68', '#a6d64a', '#f6e443']
+      : ['#fde9a9', '#f9c66a', '#f29d4b', '#e8854a', '#e0713f', '#c24a3c', '#9a2d3d', '#68183a'];
     const colors = ramp.slice(ramp.length - named.length);
+    const older = isDark() ? '#59606c' : '#c3c9d2';
     const series = vw.series.map(([name, values]) => ({
-      name, type: 'line', stack: 'versions', showSymbol: false, lineStyle: { width: 0 },
-      areaStyle: { opacity: name === 'Older' ? 0.5 : 0.9 }, emphasis: { focus: 'series' },
-      itemStyle: { color: name === 'Older' ? '#8892a0' : colors[named.indexOf(name)] }, data: values
+      name, type: 'line', stack: 'versions', showSymbol: false,
+      lineStyle: { width: 1, color: css('--panel') },
+      areaStyle: { opacity: 1 }, emphasis: { focus: 'series' },
+      itemStyle: { color: name === 'Older' ? older : colors[named.indexOf(name)] }, data: values
     }));
     // Show the last three years first; the slider reaches back to the start
     const start = Math.max(0, 100 - 100 * 156 / Math.max(vw.weeks.length, 1));
