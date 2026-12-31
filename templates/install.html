@@ -9,7 +9,7 @@
     <div class="fact"><div class="label">Hardware</div><div class="value">{{ install.model }}{% if install.memory %} · {{ install.memory }}{% endif %}</div></div>
     <div class="fact"><div class="label">Operating system</div><div class="value">{{ install.os }}</div></div>
     <div class="fact"><div class="label">Country</div><div class="value">{{ install.country_name }}</div></div>
-    <div class="fact"><div class="label">Mycodo version</div><div class="value">{{ install.version }}</div></div>
+    <div class="fact"><div class="label">Mycodo version</div><div class="value">{{ install.versions.values()|join(' and ') }}</div></div>
     <div class="fact"><div class="label">First report</div><div class="value">{{ install.first|date }}</div></div>
     <div class="fact"><div class="label">Last report</div><div class="value">{{ install.last|datetime }}</div></div>
     <div class="fact"><div class="label">Uptime</div><div class="value">{{ install.uptime|number }} days</div></div>
@@ -32,7 +32,7 @@
     <ul class="timeline">
       {% for u in upgrades %}
       <li><span class="when">{{ u.time|date }}</span>
-        <span>{% if u.from %}Upgraded {{ u.from }} → <b>{{ u.version }}</b>{% else %}First report on <b>{{ u.version }}</b>{% endif %}</span></li>
+        <span>{% if u.from %}Upgraded {{ u.from }} → <b>{{ u.version }}</b>{% elif u.beside %}First report of Mycodo {{ u.version.split('.')[0] }}: <b>{{ u.version }}</b>{% else %}First report on <b>{{ u.version }}</b>{% endif %}</span></li>
       {% endfor %}
     </ul>
   </div>

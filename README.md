@@ -1,6 +1,6 @@
 ## Mycodo Anonymous Statistics Viewer
 
-Version: 2.1.0
+Version: 2.2.0
 
 #### For use with [Mycodo](https://github.com/kizniche/Mycodo)
 
@@ -16,9 +16,13 @@ This is not meant for public use (my server stores the data and is only readable
 
 - **influxdb**: InfluxDB 1.13 with authentication on. Mycodo installs write with a write-only user; the viewer reads with a read-only user.
 - **viewer**: the web pages (Flask and gunicorn), at `http://<server>:5000` by default:
-  - **Overview** (`/`): summary, installs per week (total or by Mycodo version), versions, operating systems, hardware, features in use, and a map of countries, for a chosen timeframe. From Mycodo 8.20 on, also CPU architecture, Python version, Docker or native install, and the module types in use.
-  - **Installs** (`/installs`): every install that reported in the timeframe, with search, filters, sorting and pages.
+  - **Overview** (`/`): what every version sends, for a chosen timeframe: installs per week (total, Mycodo 8 beside 9, or by version), versions, operating systems, hardware, a map of countries, and how many moved from Mycodo 8 to 9, run both, started with 9 or went back to 8.
+  - **Mycodo 8** (`/mycodo/8`): only what Mycodo 8 and older send, also the features in use, and from 8.20 on the CPU architecture, Python version, Docker or native install, and the module types in use.
+  - **Mycodo 9** (`/mycodo/9`): only what Mycodo 9 sends, also the number of Outputs.
+  - **Installs** (`/installs`): every computer that reported in the timeframe, with search, filters (also by what became of Mycodo 8 and 9 on it), sorting and pages.
   - **Install** (`/install/<id>`): one install's details, version history, configuration over time, module types in use (from 8.20) and reports.
+
+Mycodo 8 and 9 give a Raspberry Pi the same anonymous ID, and most other computers too. Mycodo 9 adds the tag `major` with the value 9 to what it sends; reports without it are from Mycodo 8 or older. A computer that runs both counts once as a computer, and once in each version.
 
 The database is kept in the Docker volume `mycodo-stats_influxdb-data`, and backups in `backups/` next to this file.
 
@@ -86,6 +90,13 @@ Restore a backup with `sudo scripts/restore.sh <folder in backups/>`.
 ```bash
 git pull
 docker compose up -d --build
+```
+
+Install 2.2.0 of the viewer before any Mycodo 9 sends statistics: an older one doesn't look at `major` and stores what Mycodo 9 sends as Mycodo 8's. If that happened, or to go back to a version before 2.2.0, delete the viewer's copy. It reads the whole history again the next time a page is opened:
+
+```bash
+docker compose exec viewer rm /data/viewer.db
+docker compose restart viewer
 ```
 
 ### Queries from the command line

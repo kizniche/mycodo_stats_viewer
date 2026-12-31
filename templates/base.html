@@ -19,6 +19,9 @@
     <a class="brand" href="{{ url_for('overview', days=days) if days is not none else url_for('overview') }}">Mycodo statistics</a>
     <nav>
       <a href="{{ url_for('overview', days=days) if days is not none else url_for('overview') }}" class="{{ 'on' if page == 'overview' }}">Overview</a>
+      {% for major in (8, 9) %}
+      <a href="{{ url_for('version_page', major=major, days=days) if days is not none else url_for('version_page', major=major) }}" class="{{ 'on' if page == 'mycodo' ~ major }}">Mycodo {{ major }}</a>
+      {% endfor %}
       <a href="{{ url_for('installs', days=days) if days is not none else url_for('installs') }}" class="{{ 'on' if page in ('installs', 'install') }}">Installs</a>
     </nav>
     <div class="spacer"></div>

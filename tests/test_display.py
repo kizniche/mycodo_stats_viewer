@@ -2,7 +2,7 @@
 import pytest
 
 from display import architecture_name, country_name, minor_version, module_name, newest_minor_versions, os_name, \
-    os_release_name, pi_model, python_minor, version_key
+    is_release, major_version, os_release_name, pi_model, python_minor, version_key
 
 
 @pytest.mark.parametrize('code,expected', [
@@ -73,3 +73,8 @@ def test_new_statistics_names():
     assert os_release_name('') == 'Unknown'
     assert module_name('input:DHT22') == ('Input', 'DHT22')
     assert module_name('function:custom') == ('Function', 'Custom modules')
+
+
+def test_major_versions_and_releases():
+    assert [major_version(v) for v in ('8.20.4', '9.0.0.dev0', '7.10.0', '10.1.0', 'None')] == [8, 9, 8, 10, 8]
+    assert [is_release(v) for v in ('8.20.4', '9.0.0', '9.0.0.dev0', '9.0.0-beta.1', 'None')] == [True, True, False, False, False]

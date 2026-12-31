@@ -24,7 +24,7 @@
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
   window.addEventListener('resize', () => charts.forEach(c => c.resize()));
 
-  // Overview: search and filter the module types table
+  // Mycodo 8: search and filter the module types table
   const moduleFilter = document.getElementById('module-filter');
   if (moduleFilter) {
     const search = moduleFilter.querySelector('input');
@@ -88,6 +88,23 @@
       });
       return;
     }
+    if (weeklyMode === 'majors') {
+      sub.textContent = 'Installs of Mycodo 8 (and older) and of Mycodo 9 each week. A computer that runs both counts in each';
+      const mw = data.major_weeks;
+      const lines = [css('--bar-1'), css('--bar-4')];
+      const start = Math.max(0, 100 - 100 * 156 / Math.max(mw.weeks.length, 1));
+      chart('chart-weekly', {
+        grid: { left: 8, right: 36, top: 40, bottom: 50, containLabel: true },
+        legend: { top: 0, icon: 'roundRect', itemWidth: 12, itemHeight: 10, textStyle: { color: css('--muted') } },
+        tooltip: { trigger: 'axis', valueFormatter: v => fmt(v) + ' installs' },
+        xAxis: { type: 'category', data: mw.weeks, boundaryGap: false },
+        yAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { color: css('--border') } } },
+        dataZoom: [{ type: 'inside', start }, { type: 'slider', height: 22, bottom: 8, start }],
+        series: mw.series.map(([name, values], i) => ({ name, type: 'line', showSymbol: mw.weeks.length < 3,
+          data: values, lineStyle: { width: 2, color: lines[i] }, itemStyle: { color: lines[i] } }))
+      });
+      return;
+    }
     // By version: the newest versions get their own band, newest highlighted
     sub.textContent = 'Installs per Mycodo version (major.minor) each week, newest highlighted';
     const vw = data.version_weeks;
@@ -97,7 +114,7 @@
     const ramp = isDark()
       ? ['#5b3a8e', '#4a4c9e', '#3e5ea8', '#2a83a8', '#25a28c', '#57bf68', '#a6d64a', '#f6e443']
       : ['#fde9a9', '#f9c66a', '#f29d4b', '#e8854a', '#e0713f', '#c24a3c', '#9a2d3d', '#68183a'];
-    const colors = ramp.slice(ramp.length - named.length);
+    const colors = named.length === 1 ? [css('--accent')] : ramp.slice(ramp.length - named.length);
     const older = isDark() ? '#59606c' : '#c3c9d2';
     const series = vw.series.map(([name, values]) => ({
       name, type: 'line', stack: 'versions', showSymbol: false,
@@ -108,9 +125,9 @@
     // Show the last three years first; the slider reaches back to the start
     const start = Math.max(0, 100 - 100 * 156 / Math.max(vw.weeks.length, 1));
     chart('chart-weekly', {
-      grid: { left: 8, right: 16, top: 40, bottom: 50, containLabel: true },
+      grid: { left: 8, right: 36, top: 40, bottom: 50, containLabel: true },
       legend: { top: 0, icon: 'roundRect', itemWidth: 12, itemHeight: 10, textStyle: { color: css('--muted') },
-        data: ['Older', ...named].reverse() },
+        data: vw.series.map(s => s[0]).reverse() },
       tooltip: { trigger: 'axis', order: 'seriesDesc' },
       xAxis: { type: 'category', data: vw.weeks, boundaryGap: false },
       yAxis: { type: 'value', splitLine: { lineStyle: { color: css('--border') } } },
@@ -177,8 +194,16 @@
       barChart('chart-versions', data.versions, data.installs, css('--bar-1'));
       barChart('chart-os', data.os, data.installs, css('--bar-2'));
       barChart('chart-models', data.models, data.installs, css('--bar-3'));
-      featuresChart();
       mapChart();
+    } else if (page === 'mycodo8' || page === 'mycodo9') {
+      if (!document.getElementById('chart-weekly')) return;
+      weeklyMode = 'versions';
+      weeklyChart();
+      barChart('chart-versions', data.versions, data.installs, css('--bar-1'));
+      barChart('chart-os', data.os, data.installs, css('--bar-2'));
+      barChart('chart-models', data.models, data.installs, css('--bar-3'));
+      barChart('chart-outputs', data.outputs, data.installs, css('--bar-4'));
+      featuresChart();
       const d = data.details;
       if (d && d.installs) {
         barChart('chart-arch', d.architectures, d.installs, css('--bar-1'));
