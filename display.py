@@ -78,17 +78,33 @@ def country_name(code):
     return EXTRA_COUNTRIES.get(code, code)
 
 
+def is_number(part):
+    """Whether it's a plain whole number of a sensible length. Anyone can send anything as a version."""
+    return part.isascii() and part.isdigit() and len(part) < 10
+
+
 def version_key(version):
     """Sort key for version strings: '8.9.1' before '8.10.0'."""
     key = []
     for part in str(version).split('.'):
-        key.append(int(part) if part.isdigit() else 0)
+        key.append(int(part) if is_number(part) else 0)
     return key
 
 
 def minor_version(version):
     """'8.16.2' to '8.16'."""
     return '.'.join(str(version).split('.')[:2])
+
+
+def major_version(version):
+    """'8.16.2' to 8. Anything that isn't a version counts as 8 or older."""
+    major = str(version).split('.')[0]
+    return max(int(major), 8) if is_number(major) else 8
+
+
+def is_release(version):
+    """Whether it's a released version: '8.20.4', not '9.0.0.dev0' or '9.0.0-beta.1'."""
+    return all(is_number(part) for part in str(version).split('.'))
 
 
 def newest_minor_versions(versions, count):

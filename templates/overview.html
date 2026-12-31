@@ -23,9 +23,9 @@
     {% else %}<div class="value">–</div>{% endif %}
   </div>
   <div class="card kpi">
-    <div class="label">On {{ summary.recent_minor or '–' }} or newer</div>
-    <div class="value">{{ (summary.on_recent * 100 / summary.installs)|round|int if summary.installs else 0 }}%</div>
-    <div class="delta">{{ summary.on_recent|number }} of {{ summary.installs|number }} · latest {{ summary.latest_version or '–' }}</div>
+    <div class="label">On Mycodo 9</div>
+    <div class="value">{{ summary.on_9|number }}</div>
+    <div class="delta">{{ (summary.on_9 * 100 / summary.installs)|round(1) if summary.installs else 0 }}% of installs · {{ summary.both|number }} also run 8</div>
   </div>
   <div class="card kpi">
     <div class="label">New installs</div>
@@ -44,17 +44,28 @@
     <div class="cardhead">
       <div><h2>Installs per week</h2><div class="sub" id="weekly-sub">Installs that reported at least once in each week</div></div>
       <div class="seg" id="weekly-mode">
-        <button type="button" data-mode="total" class="on">Total</button><button type="button" data-mode="versions">By version</button>
+        <button type="button" data-mode="total" class="on">Total</button><button type="button" data-mode="majors">8 and 9</button><button type="button" data-mode="versions">By version</button>
       </div>
     </div>
     <div class="chart tall" id="chart-weekly"></div>
   </div>
-  <div class="card"><h2>Mycodo version</h2><div class="sub">Latest release: {{ summary.latest_version or '–' }}</div><div class="chart" id="chart-versions"></div></div>
+  <div class="card"><h2>Mycodo version</h2><div class="sub">Latest: {{ summary.releases.values()|join(' and ') or '–' }}. A computer that runs both 8 and 9 counts in each</div><div class="chart" id="chart-versions"></div></div>
   <div class="card"><h2>Operating system</h2><div class="sub">From the release number each install reports</div><div class="chart" id="chart-os"></div></div>
   <div class="card"><h2>Hardware</h2><div class="sub">Raspberry Pi model, from its revision code</div><div class="chart" id="chart-models"></div></div>
-  <div class="card"><h2>Features in use</h2><div class="sub">Share of installs with at least one configured</div><div class="chart" id="chart-features"></div></div>
+  <div class="card"><h2>From Mycodo 8 to 9</h2><div class="sub">On a Raspberry Pi, both have the same ID. Some other computers get a new one from Mycodo 9, and count as started with 9</div>
+    {% if summary.on_9 or changes|sum(attribute=3) %}
+    <div class="changes">
+      {% for key, name, explanation, count in changes %}
+      <a href="{{ url_for('installs', days=days, runs=key) }}"><span>{{ name }}<small>{{ explanation }}</small></span><b>{{ count|number }}</b></a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty">No install of Mycodo 9 reported in {{ tf }}. Once one does, this shows how many computers moved from 8 to 9, run both, started with 9, or went back to 8.</div>
+    {% endif %}
+  </div>
   <div class="card wide">
     <h2>Countries</h2>
+    <div class="sub">Mycodo 9 doesn't send one: a computer that moved keeps what Mycodo 8 said last, and one that started with 9 is unknown</div>
     <div class="mapwrap">
       <div class="chart map" id="chart-map" data-geojson="{{ url_for('static', filename='vendor/natural-earth/countries-110m.json') }}"></div>
       <div class="toplist">
@@ -62,50 +73,5 @@
       </div>
     </div>
   </div>
-  <div class="card wide">
-    <h2>From Mycodo 8.20</h2>
-    {% if details.installs %}
-    <div class="sub">{{ details.installs|number }} of {{ summary.installs|number }} installs sent these (Mycodo 8.20 and newer)</div>
-    <div class="minis">
-      <div><h3>CPU architecture</h3><div class="sub">The OS's, and the kernel's where it differs</div><div class="chart short" id="chart-arch"></div></div>
-      <div><h3>Python version</h3><div class="sub">That Mycodo runs on</div><div class="chart short" id="chart-python"></div></div>
-      <div><h3>Install type</h3><div class="sub">In Docker or installed directly</div><div class="chart short" id="chart-install-type"></div></div>
-    </div>
-    {% else %}
-    <div class="sub">Sent by Mycodo 8.20 and newer</div>
-    <div class="empty">No install on Mycodo 8.20 or newer reported in {{ tf }}. Once one does, this shows:
-      <ul>
-        <li>CPU architecture and Python version</li>
-        <li>Docker or native install</li>
-        <li>Module types in use: installs using each Input, Output, Function, Action and Widget type, most used first</li>
-      </ul>
-    </div>
-    {% endif %}
-  </div>
-  {% if details.installs %}
-  <div class="card wide">
-    <div class="cardhead">
-      <div><h2>Module types in use</h2>
-        <div class="sub">Installs using each built-in module type, most used first. Custom modules are counted together, without their names.</div></div>
-      <div class="controls" id="module-filter">
-        <input type="search" placeholder="Search module types" aria-label="Search module types">
-        <select aria-label="Kind"><option value="">All kinds</option>{% for kind in module_kinds %}<option>{{ kind }}</option>{% endfor %}</select>
-      </div>
-    </div>
-    <div class="tablewrap short">
-      <table id="module-table">
-        <thead><tr><th>Module type</th><th>Kind</th><th class="num" title="Installs with at least one">Installs</th><th class="num">Share</th><th class="num" title="Configured across those installs">In use</th></tr></thead>
-        <tbody>
-          {% for m in module_types %}
-          <tr data-kind="{{ m.kind }}"><td>{{ m.name }}</td><td>{{ m.kind }}</td><td class="num">{{ m.installs|number }}</td><td class="num">{{ m.share }}%</td><td class="num">{{ m.in_use|number }}</td></tr>
-          {% else %}
-          <tr><td colspan="5" class="muted">None of these installs had modules configured</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    <div class="sub" id="module-none" hidden>No module type matches</div>
-  </div>
-  {% endif %}
 </div>
 {% endblock %}

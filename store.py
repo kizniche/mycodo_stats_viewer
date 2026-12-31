@@ -5,10 +5,14 @@ history from InfluxDB each time:
 
 - latest: the latest value of each statistic for each install
 - first_seen: when each install first reported
-- weekly: how many installs reported in each week
+- weekly: how many computers reported in each week
 - version_weeks: how many installs reported each major.minor version, per week
 - latest also keeps each install's newest install_details and module_counts
   points (sent from Mycodo 8.20), each as one JSON object of its fields
+
+Mycodo 8 and 9 use the same ID on the same computer, so the first two are kept
+for each ID and major version. Mycodo 9 says which it is with a tag, "major";
+reports without one are from Mycodo 8 or older, and are kept as 8.
 
 It's updated when a page is opened, from only the data that arrived since
 the last update. The first update reads the whole history, in pieces so
@@ -56,20 +60,62 @@ OVERLAP_SECONDS = 3600
 WEEK_SECONDS = 7 * 86400
 WEEKS_PER_QUERY = 26
 
+# Reports without a major version are from Mycodo 8 or older
+UNTAGGED = 8
+
 update_lock = threading.Lock()
 
-
-def connect():
-    db = sqlite3.connect(STORE_PATH)
-    db.execute("""CREATE TABLE IF NOT EXISTS latest (
+LATEST_TABLE = """CREATE TABLE IF NOT EXISTS latest (
                       anonymous_id TEXT,
+                      major INTEGER,
                       stat TEXT,
                       value TEXT,
                       time INTEGER,
-                      PRIMARY KEY (anonymous_id, stat))""")
+                      PRIMARY KEY (anonymous_id, major, stat))"""
+FIRST_SEEN_TABLE = """CREATE TABLE IF NOT EXISTS first_seen (
+                      anonymous_id TEXT,
+                      major INTEGER,
+                      time INTEGER,
+                      PRIMARY KEY (anonymous_id, major))"""
+
+
+def major_of(series):
+    """
+    The major version of Mycodo that sent a series of reports. Anyone can send
+    a tag, so one that can't be a major version is taken as none.
+    """
+    major = series['tags'].get('major') or ''
+    return max(int(major), UNTAGGED) if major.isascii() and major.isdigit() and len(major) < 3 else UNTAGGED
+
+
+def add_major(db):
+    """A stored copy from before Mycodo 9: everything in it is from Mycodo 8 or older."""
+    def without_major(table):
+        columns = [row[1] for row in db.execute(f"PRAGMA table_info({table})")]
+        return columns and 'major' not in columns
+
+    for table, create, columns in (('latest', LATEST_TABLE, 'stat, value, time'),
+                                   ('first_seen', FIRST_SEEN_TABLE, 'time')):
+        if not without_major(table):
+            continue
+        with db:  # all of it or nothing
+            db.execute("BEGIN IMMEDIATE")
+            if not without_major(table):  # another page did it meanwhile
+                continue
+            db.execute(f"ALTER TABLE {table} RENAME TO {table}_before")
+            db.execute(create)
+            db.execute(f"INSERT INTO {table} (anonymous_id, major, {columns}) "
+                       f"SELECT anonymous_id, {UNTAGGED}, {columns} FROM {table}_before")
+            db.execute(f"DROP TABLE {table}_before")
+
+
+def connect():
+    db = sqlite3.connect(STORE_PATH, timeout=30)
+    add_major(db)
+    db.execute(LATEST_TABLE)
     db.execute("CREATE TABLE IF NOT EXISTS weekly (week TEXT PRIMARY KEY, installs INTEGER)")
     db.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER)")
-    db.execute("CREATE TABLE IF NOT EXISTS first_seen (anonymous_id TEXT PRIMARY KEY, time INTEGER)")
+    db.execute(FIRST_SEEN_TABLE)
     db.execute("""CREATE TABLE IF NOT EXISTS version_weeks (
                       week TEXT,
                       version TEXT,
@@ -101,17 +147,18 @@ def update_latest(db, now):
             where += f" AND time <= {end * NS}"
         # (The last piece has no end, so points from this second are read too)
         result = influx.query(
-            f"SELECT last(value) FROM {measurements} WHERE {where} GROUP BY anonymous_id",
+            f"SELECT last(value) FROM {measurements} WHERE {where} GROUP BY anonymous_id, major",
             epoch='ns')
         rows = [(series['tags']['anonymous_id'],
+                 major_of(series),
                  series['name'],
                  str(series['values'][0][1]),
                  series['values'][0][0])
                 for series in result['series']]
         # Keep a stored value if it's newer than the one read
-        db.executemany("""INSERT INTO latest (anonymous_id, stat, value, time)
-                          VALUES (?, ?, ?, ?)
-                          ON CONFLICT (anonymous_id, stat) DO UPDATE
+        db.executemany("""INSERT INTO latest (anonymous_id, major, stat, value, time)
+                          VALUES (?, ?, ?, ?, ?)
+                          ON CONFLICT (anonymous_id, major, stat) DO UPDATE
                           SET value = excluded.value, time = excluded.time
                           WHERE excluded.time >= latest.time""", rows)
         set_meta(db, 'latest_until', end)
@@ -135,18 +182,18 @@ def update_details(db, now):
         if end < now:
             where += f" AND time <= {end * NS}"
         result = influx.query(
-            f"SELECT * FROM {measurements} WHERE {where} GROUP BY anonymous_id ORDER BY time DESC LIMIT 1",
+            f"SELECT * FROM {measurements} WHERE {where} GROUP BY anonymous_id, major ORDER BY time DESC LIMIT 1",
             epoch='ns')
         rows = []
         for series in result['series']:
             point = dict(zip(series['columns'], series['values'][0]))
             point_time = point.pop('time')
             fields = {key: value for key, value in point.items() if value is not None}
-            rows.append((series['tags']['anonymous_id'], series['name'],
+            rows.append((series['tags']['anonymous_id'], major_of(series), series['name'],
                          json.dumps(fields, sort_keys=True), point_time))
-        db.executemany("""INSERT INTO latest (anonymous_id, stat, value, time)
-                          VALUES (?, ?, ?, ?)
-                          ON CONFLICT (anonymous_id, stat) DO UPDATE
+        db.executemany("""INSERT INTO latest (anonymous_id, major, stat, value, time)
+                          VALUES (?, ?, ?, ?, ?)
+                          ON CONFLICT (anonymous_id, major, stat) DO UPDATE
                           SET value = excluded.value, time = excluded.time
                           WHERE excluded.time >= latest.time""", rows)
         set_meta(db, 'details_until', end)
@@ -165,12 +212,13 @@ def update_first_seen(db, now):
         if end < now:
             where += f" AND time <= {end * NS}"
         result = influx.query(
-            f'SELECT first(value) FROM "Mycodo_revision" WHERE {where} GROUP BY anonymous_id',
+            f'SELECT first(value) FROM "Mycodo_revision" WHERE {where} GROUP BY anonymous_id, major',
             epoch='ns')
-        rows = [(series['tags']['anonymous_id'], series['values'][0][0]) for series in result['series']]
+        rows = [(series['tags']['anonymous_id'], major_of(series), series['values'][0][0])
+                for series in result['series']]
         # Keep the oldest
-        db.executemany("""INSERT INTO first_seen (anonymous_id, time) VALUES (?, ?)
-                          ON CONFLICT (anonymous_id) DO UPDATE
+        db.executemany("""INSERT INTO first_seen (anonymous_id, major, time) VALUES (?, ?, ?)
+                          ON CONFLICT (anonymous_id, major) DO UPDATE
                           SET time = min(first_seen.time, excluded.time)""", rows)
         set_meta(db, 'first_until', end)
         db.commit()
@@ -186,7 +234,7 @@ def week_start(until):
 
 
 def update_weekly(db, now):
-    """Count the installs reporting each week, from the week before the previous update."""
+    """Count the computers reporting each week, from the week before the previous update."""
     start = week_start(get_meta(db, 'weekly_until'))
 
     while start <= now:
@@ -214,7 +262,8 @@ def update_weekly(db, now):
 def update_version_weeks(db, now):
     """
     Count the installs reporting each major.minor version per week (an install's
-    last report that week), from the week before the previous update.
+    last report that week), from the week before the previous update. A computer
+    with both Mycodo 8 and 9 has two installs.
     """
     start = week_start(get_meta(db, 'version_weeks_until'))
 
@@ -223,7 +272,7 @@ def update_version_weeks(db, now):
         where = f"time >= {start * NS} AND time < {end * NS}"
         result = influx.query(
             f'SELECT last(value) FROM "Mycodo_revision" WHERE {where} '
-            f'GROUP BY time(7d), anonymous_id fill(none)')
+            f'GROUP BY time(7d), anonymous_id, major fill(none)')
         counts = {}
         for series in result['series']:
             for week, version in series['values']:
@@ -264,24 +313,26 @@ def update():
 
 def latest(since_seconds):
     """
-    The stored values reported after since_seconds:
-    {anonymous_id: {stat: (value, time in ns)}}
+    The stored values reported after since_seconds, and each install's last
+    version and country however old, all read at one moment:
+    {anonymous_id: {major: {stat: (value, time in ns)}}}
     """
     db = connect()
     try:
         values = {}
-        for anonymous_id, stat, value, time_ns in db.execute(
-                "SELECT anonymous_id, stat, value, time FROM latest WHERE time > ? "
-                "ORDER BY anonymous_id",  # the order InfluxDB returned them in
+        for anonymous_id, major, stat, value, time_ns in db.execute(
+                "SELECT anonymous_id, major, stat, value, time FROM latest "
+                "WHERE time > ? OR stat IN ('Mycodo_revision', 'country') "
+                "ORDER BY anonymous_id, major",  # the order InfluxDB returned them in
                 (since_seconds * NS,)):
-            values.setdefault(anonymous_id, {})[stat] = (value, time_ns)
+            values.setdefault(anonymous_id, {}).setdefault(major, {})[stat] = (value, time_ns)
         return values
     finally:
         db.close()
 
 
 def weekly():
-    """Installs per week, oldest first: {'2026-12-03T00:00:00Z': 268, ...}"""
+    """Computers per week, oldest first: {'2026-12-03T00:00:00Z': 268, ...}"""
     db = connect()
     try:
         return dict(db.execute("SELECT week, installs FROM weekly ORDER BY week"))
@@ -290,11 +341,13 @@ def weekly():
 
 
 def first_seen():
-    """When each install first reported, in seconds: {anonymous_id: seconds}"""
+    """When each install first reported: {anonymous_id: {major: seconds}}"""
     db = connect()
     try:
-        return {anonymous_id: time_ns // NS
-                for anonymous_id, time_ns in db.execute("SELECT anonymous_id, time FROM first_seen")}
+        first = {}
+        for anonymous_id, major, time_ns in db.execute("SELECT anonymous_id, major, time FROM first_seen"):
+            first.setdefault(anonymous_id, {})[major] = time_ns // NS
+        return first
     finally:
         db.close()
 
